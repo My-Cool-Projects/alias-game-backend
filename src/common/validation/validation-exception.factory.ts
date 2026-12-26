@@ -21,6 +21,15 @@ const VALIDATION_FAILED_MESSAGE = 'Validation failed';
  * frontend never receives English text. ApiExceptionFilter writes the body.
  */
 export function validationExceptionFactory(errors: ValidationError[]): BadRequestException {
+  return validationFailed(fieldValidationErrors(errors));
+}
+
+/**
+ * The `{ field, code }` items of class-validator errors, as `details` of
+ * VALIDATION_FAILED lists them: also for input that does not come over HTTP
+ * (the CLI).
+ */
+export function fieldValidationErrors(errors: ValidationError[]): FieldValidationError[] {
   const items = new Map<string, FieldValidationError>();
   for (const { field, error } of flatten(errors)) {
     for (const [constraint, message] of Object.entries(error.constraints ?? {})) {
@@ -28,7 +37,7 @@ export function validationExceptionFactory(errors: ValidationError[]): BadReques
       items.set(`${field}\n${code}`, { field, code });
     }
   }
-  return validationFailed([...items.values()]);
+  return [...items.values()];
 }
 
 /**

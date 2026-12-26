@@ -12,6 +12,15 @@ export interface NewUser {
   dataConsentAt: Date;
 }
 
+/** An administrator created by the CLI: activated, so it can sign in at once. */
+export interface NewAdmin {
+  email: string;
+  nickname: string;
+  passwordHash: string;
+  uiLocale: Locale;
+  createdAt: Date;
+}
+
 /** What a repeated registration of a not yet activated account changes. */
 export interface RegistrationChanges {
   nickname: string;
