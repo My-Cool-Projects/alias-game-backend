@@ -5,6 +5,7 @@ import { UsersRepository } from '../users/users.repository.js';
 import { ActiveSessionService } from './active-session.service.js';
 import { accountBlocked, accountNotActivated, invalidCredentials } from './auth.errors.js';
 import type { SignedIn } from './auth.types.js';
+import { EmailRateLimits } from './email-rate-limits.service.js';
 
 /**
  * Sign-in with email and password: an access token, and a refresh token
@@ -18,9 +19,12 @@ export class LoginService {
     private readonly passwords: PasswordHasher,
     private readonly tokens: TokenService,
     private readonly sessions: ActiveSessionService,
+    private readonly rateLimits: EmailRateLimits,
   ) {}
 
   async login(email: string, password: string): Promise<SignedIn> {
+    // Before the lookup: the answer is the same whether the account exists.
+    await this.rateLimits.assertSignInAllowed(email);
     const user = await this.users.findByEmail(email);
     // Always one hash check, against a dummy hash when there is no account or
     // no password yet: every answer below takes the same time, so the response
@@ -34,6 +38,7 @@ export class LoginService {
       throw accountNotActivated();
     }
     if (!user || !valid) {
+      await this.rateLimits.recordFailedSignIn(email);
       throw invalidCredentials();
     }
     // After the password: only the owner learns that the account is blocked.
@@ -41,6 +46,7 @@ export class LoginService {
       throw accountBlocked();
     }
 
+    await this.rateLimits.clearFailedSignIns(email);
     // The new sid alone already refuses the old session's tokens (see
     // ActiveSessionService); revoking its refresh tokens also clears them out.
     await this.tokens.revokeAll(user.id);

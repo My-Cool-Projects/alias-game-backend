@@ -91,6 +91,59 @@ describe('Rate limits (e2e)', () => {
     );
   });
 
+  it('refuses sign-in with an email after 5 failures, even with the right password', async () => {
+    await insertUser('player@example.com', 'Player_1');
+    for (let i = 0; i < 5; i++) {
+      await login('player@example.com', 'wrong password').expect(401);
+    }
+
+    expectTooMany(await login('Player@Example.com', PASSWORD), 15 * 60);
+  });
+
+  it('starts the failures of an email over after a sign-in', async () => {
+    await insertUser('player@example.com', 'Player_1');
+    for (let i = 0; i < 4; i++) {
+      await login('player@example.com', 'wrong password').expect(401);
+    }
+    await login('player@example.com', PASSWORD).expect(200);
+    for (let i = 0; i < 4; i++) {
+      await login('player@example.com', 'wrong password').expect(401);
+    }
+
+    await login('player@example.com', PASSWORD).expect(200);
+  });
+
+  it('keeps emails out of the Redis keys', async () => {
+    await login('player@example.com', 'wrong password').expect(401);
+
+    const keys = await redis.keys('throttle:*');
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.join(' ')).not.toContain('example.com');
+  });
+
+  it('sends at most 5 account emails to one address in 15 minutes, across routes', async () => {
+    await insertUser('player@example.com', 'Player_1');
+    const post = (path: string, body: object) =>
+      request(app.getHttpServer()).post(`/api/v1/auth/${path}`).send(body);
+
+    for (let i = 0; i < 3; i++) {
+      await post('password/forgot', { email: 'player@example.com' }).expect(202);
+    }
+    // Counted although refused: it names the address too.
+    for (let i = 0; i < 2; i++) {
+      await post('activation/resend', { email: 'player@example.com' }).expect(409);
+    }
+
+    expectTooMany(
+      await post('register', {
+        email: 'player@example.com',
+        nickname: 'Player_2',
+        dataConsent: true,
+      }),
+      15 * 60,
+    );
+  });
+
   it('counts a signed-in user apart from other users at the same address', async () => {
     await insertUser('one@example.com', 'Player_1');
     await insertUser('two@example.com', 'Player_2');

@@ -8,6 +8,7 @@ import { ActivationLinksService } from './activation-links.service.js';
 import { ActiveSessionService } from './active-session.service.js';
 import { accountBlocked, accountNotFound, tokenInvalid } from './auth.errors.js';
 import type { EmailLinkToSend } from './auth.types.js';
+import { EmailRateLimits } from './email-rate-limits.service.js';
 import { assertUsable } from './email-token.rules.js';
 import { EmailTokensRepository } from './email-tokens.repository.js';
 import { PasswordResetLinksService } from './password-reset-links.service.js';
@@ -28,6 +29,7 @@ export class PasswordResetService {
     private readonly passwords: PasswordHasher,
     private readonly tokens: TokenService,
     private readonly sessions: ActiveSessionService,
+    private readonly rateLimits: EmailRateLimits,
   ) {}
 
   /**
@@ -36,6 +38,7 @@ export class PasswordResetService {
    * link instead. A blocked account gets nothing (403 ACCOUNT_BLOCKED).
    */
   async requestReset(email: string): Promise<void> {
+    await this.rateLimits.consumeEmailTo(email);
     const request = await this.dataSource.transaction(async (manager): Promise<EmailLinkToSend> => {
       const user = await this.users.findByEmailForUpdate(manager, email);
       if (!user) {

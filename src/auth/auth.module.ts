@@ -15,6 +15,7 @@ import { ACCESS_TOKEN_TTL, REFRESH_FAMILY_TTL, REFRESH_TOKEN_TTL } from './auth.
 import { AuthController } from './auth.controller.js';
 import { EmailChangeController } from './email-change.controller.js';
 import { EmailChangeService } from './email-change.service.js';
+import { EmailRateLimits } from './email-rate-limits.service.js';
 import { EmailToken } from './email-token.entity.js';
 import { EmailTokensRepository } from './email-tokens.repository.js';
 import { LoginService } from './login.service.js';
@@ -67,6 +68,7 @@ import { SessionTokensService } from './session-tokens.service.js';
     AccessTokenAuth,
     RefreshTokensStore,
     RolePolicy,
+    EmailRateLimits,
   ],
 })
 export class AuthModule {}

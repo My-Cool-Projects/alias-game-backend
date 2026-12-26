@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { UsersRepository } from '../users/users.repository.js';
 import { ActivationLinksService } from './activation-links.service.js';
 import { accountNotFound, alreadyActivated, tokenInvalid } from './auth.errors.js';
+import { EmailRateLimits } from './email-rate-limits.service.js';
 import { assertUsable } from './email-token.rules.js';
 import { EmailTokensRepository } from './email-tokens.repository.js';
 
@@ -21,6 +22,7 @@ export class ActivationService {
     private readonly emailTokens: EmailTokensRepository,
     private readonly activationLinks: ActivationLinksService,
     private readonly passwords: PasswordHasher,
+    private readonly rateLimits: EmailRateLimits,
   ) {}
 
   async activate(token: string, password: string): Promise<void> {
@@ -49,6 +51,7 @@ export class ActivationService {
 
   /** Sends a new activation link; the previous one stops working. */
   async resend(email: string): Promise<void> {
+    await this.rateLimits.consumeEmailTo(email);
     const { recipient, token } = await this.dataSource.transaction(async (manager) => {
       const user = await this.users.findByEmailForUpdate(manager, email);
       if (!user) {
