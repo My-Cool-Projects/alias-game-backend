@@ -2,6 +2,8 @@ import { INestApplication, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
 
+import type { Application } from 'express';
+
 import { ApiExceptionFilter } from './common/index.js';
 import type { AppConfig } from './config/config.types.js';
 import { redisOptionsFromConfig } from './redis/redis.options.js';
@@ -14,6 +16,13 @@ import { RedisIoAdapter } from './websockets/redis-io.adapter.js';
 export function configureApp(app: INestApplication): void {
   const config = app.get<AppConfig>(ConfigService);
   const allowedOrigins = config.get('CORS_ORIGINS', { infer: true });
+
+  // The client address (rate limits, logs) behind TRUST_PROXY reverse proxies:
+  // Express then reads that many hops of X-Forwarded-For, and no more.
+  const trustedProxies = config.get('TRUST_PROXY', { infer: true });
+  if (trustedProxies > 0) {
+    (app.getHttpAdapter().getInstance() as Application).set('trust proxy', trustedProxies);
+  }
 
   // Security headers (same set and defaults as helmet 8), on every response
   // including 404s, errors and CSRF rejections.

@@ -26,6 +26,22 @@ describe('validate', () => {
     expect(config.FRONTEND_URL).toBe('http://localhost:5173');
     expect(config.SMTP_URL).toBe('smtp://localhost:1025');
     expect(config.MAIL_FROM).toBe('Alias Online <no-reply@alias.local>');
+    expect(config.THROTTLE_ENABLED).toBe(true);
+    expect(config.TRUST_PROXY).toBe(0);
+  });
+
+  it('turns rate limits off outside production', () => {
+    expect(validate({ ...required, THROTTLE_ENABLED: 'false' }).THROTTLE_ENABLED).toBe(false);
+  });
+
+  it('refuses to turn rate limits off in production', () => {
+    expect(() =>
+      validate({ ...required, NODE_ENV: 'production', THROTTLE_ENABLED: 'false' }),
+    ).toThrow('THROTTLE_ENABLED: must be true in production');
+  });
+
+  it.each(['-1', '11', 'true'])('rejects %j as TRUST_PROXY', (value) => {
+    expect(() => validate({ ...required, TRUST_PROXY: value })).toThrow(/TRUST_PROXY/);
   });
 
   it.each(['smtp://localhost:1025', 'smtps://user:pass@smtp.example.com:465'])(

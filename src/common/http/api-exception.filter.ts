@@ -12,6 +12,7 @@ import { BaseExceptionFilter, type HttpAdapterHost } from '@nestjs/core';
 
 import { ErrorCode } from '../enums/error-code.enum.js';
 import type { ErrorResponseBody } from '../types/http.types.js';
+import { TooManyRequestsException } from './too-many-requests.exception.js';
 
 /** The code of an error that sets none, by HTTP status. */
 const CODE_BY_STATUS: Partial<Record<number, ErrorCode>> = {
@@ -37,6 +38,8 @@ const INTERNAL_ERROR_MESSAGE = 'Internal server error';
  *   status. `details` comes from an object body (`{ message, details }`).
  * - Errors of Express middleware (invalid JSON, a body over the limit): the
  *   code of their status.
+ * - TooManyRequestsException also sets `Retry-After` (the rate limit guard
+ *   sets it on the response itself).
  * - Anything else is a 500 INTERNAL_ERROR without details, logged with its
  *   message and stack only: error objects can carry query parameters or other
  *   user data in their own fields.
@@ -60,6 +63,9 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
       return;
     }
     const body = this.bodyOf(exception);
+    if (exception instanceof TooManyRequestsException) {
+      httpAdapter.setHeader(response, 'Retry-After', String(exception.retryAfterSeconds));
+    }
     httpAdapter.reply(response, body, body.statusCode);
   }
 

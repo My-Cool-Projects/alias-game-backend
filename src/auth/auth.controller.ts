@@ -19,6 +19,7 @@ import {
 import type { CookieOptions, Request, Response } from 'express';
 
 import { ErrorResponseDto, readCookie } from '../common/index.js';
+import { RateLimit } from '../throttling/rate-limit.decorator.js';
 import type { User } from '../users/user.entity.js';
 import { ActivationService } from './activation.service.js';
 import {
@@ -63,6 +64,7 @@ export class AuthController {
 
   @Public()
   @Post('register')
+  @RateLimit('sendsEmail')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Register an account',
@@ -98,6 +100,7 @@ export class AuthController {
 
   @Public()
   @Post('activate')
+  @RateLimit('emailLink')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Activate an account',
@@ -119,6 +122,7 @@ export class AuthController {
 
   @Public()
   @Post('activation/resend')
+  @RateLimit('sendsEmail')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Send the activation link again',
@@ -145,6 +149,7 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @RateLimit('signIn')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Sign in',
@@ -189,6 +194,7 @@ export class AuthController {
   // Public: the access token has usually expired by now; the cookie is the credential.
   @Public()
   @Post('refresh')
+  @RateLimit('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiCookieAuth(REFRESH_TOKEN_COOKIE)
   @ApiOperation({
@@ -255,6 +261,7 @@ export class AuthController {
 
   @Public()
   @Post('password/forgot')
+  @RateLimit('sendsEmail')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Ask for a password reset link',
@@ -284,6 +291,7 @@ export class AuthController {
 
   @Public()
   @Post('password/reset')
+  @RateLimit('emailLink')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Set a new password',
@@ -312,6 +320,7 @@ export class AuthController {
   // that is not signed in.
   @Public()
   @Post('email/confirm')
+  @RateLimit('emailLink')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Confirm a new email',
