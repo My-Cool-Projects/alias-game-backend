@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     globals: true,
     root: './',
-    // Starts PostgreSQL and Redis in Docker (Testcontainers) once per run.
+    // Starts PostgreSQL, Redis and Mailpit in Docker (Testcontainers) once per run.
     globalSetup: ['./test/setup/containers.global-setup.ts'],
     // Decorators (class-transformer, Nest DI) need the Reflect metadata API;
     // containers.env.ts points the app at the containers.
