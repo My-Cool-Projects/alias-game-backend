@@ -1,4 +1,5 @@
 import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -25,6 +26,7 @@ import { RefreshTokenFamily } from './refresh-token-family.entity.js';
 import { RefreshToken } from './refresh-token.entity.js';
 import { RefreshTokensStore } from './refresh-tokens.store.js';
 import { RegistrationService } from './registration.service.js';
+import { RolePolicy } from './role.policy.js';
 import { SessionTokensService } from './session-tokens.service.js';
 
 @Module({
@@ -42,6 +44,9 @@ import { SessionTokensService } from './session-tokens.service.js';
         refreshToken: { ttl: REFRESH_TOKEN_TTL, absoluteTtl: REFRESH_FAMILY_TTL },
       }),
     }),
+    // Global, after AuthenticationModule: its guard reads the user that one set.
+    // Denies by default: a route needs @Public(), @Can.Anyone() or @Roles().
+    AuthorizationModule.forRoot(),
     TypeOrmModule.forFeature([EmailToken, RefreshTokenFamily, RefreshToken]),
     UsersModule,
     EmailModule,
@@ -61,6 +66,7 @@ import { SessionTokensService } from './session-tokens.service.js';
     ActiveSessionService,
     AccessTokenAuth,
     RefreshTokensStore,
+    RolePolicy,
   ],
 })
 export class AuthModule {}

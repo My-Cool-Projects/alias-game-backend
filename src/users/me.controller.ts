@@ -1,4 +1,5 @@
 import { CurrentUser } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { Body, Controller, Get, Patch } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -25,6 +26,8 @@ const UNAUTHORIZED_DESCRIPTION =
 /** The signed-in user's own account. */
 @ApiTags('me')
 @ApiBearerAuth()
+// Any signed-in user, for their own account.
+@Can.Anyone()
 @Controller('me')
 export class MeController {
   constructor(private readonly profile: ProfileService) {}

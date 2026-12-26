@@ -1,4 +1,5 @@
 import { CurrentSession, CurrentUser, Public, type JwtClaims } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { Body, Controller, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
@@ -225,6 +226,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @Can.Anyone()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiBearerAuth()
   @ApiOperation({
