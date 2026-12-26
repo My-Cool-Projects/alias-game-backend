@@ -1,5 +1,5 @@
 /** What a link sent by email does. */
-export const EMAIL_TOKEN_PURPOSES = ['activation', 'passwordReset'] as const;
+export const EMAIL_TOKEN_PURPOSES = ['activation', 'passwordReset', 'emailChange'] as const;
 
 /** Values of `code` in auth error bodies (see auth.errors.ts). */
 export const AUTH_ERROR_CODES = {
@@ -30,6 +30,13 @@ export const PASSWORD_RESET_TTL_MS = PASSWORD_RESET_TTL_MINUTES * 60 * 1000;
 
 /** Frontend page that sets a new password: FRONTEND_URL/reset?token=... */
 export const PASSWORD_RESET_PATH = '/reset';
+
+/** How long a link confirming a new email works. */
+export const EMAIL_CHANGE_TTL_HOURS = 24;
+export const EMAIL_CHANGE_TTL_MS = EMAIL_CHANGE_TTL_HOURS * 60 * 60 * 1000;
+
+/** Frontend page that confirms a new email: FRONTEND_URL/confirm-email?token=... */
+export const EMAIL_CHANGE_PATH = '/confirm-email';
 
 /** Lifetime of an access token: a blocked user or a revoked session keeps it until then. */
 export const ACCESS_TOKEN_TTL = '15m';

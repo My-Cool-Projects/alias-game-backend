@@ -27,11 +27,13 @@ import {
 } from './auth.constants.js';
 import { AccessTokenDto } from './dto/access-token.dto.js';
 import { ActivateDto } from './dto/activate.dto.js';
+import { ConfirmEmailDto } from './dto/confirm-email.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResendActivationDto } from './dto/resend-activation.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { EmailChangeService } from './email-change.service.js';
 import { LoginService } from './login.service.js';
 import { PasswordResetService } from './password-reset.service.js';
 import { RegistrationService } from './registration.service.js';
@@ -55,6 +57,7 @@ export class AuthController {
     private readonly loginService: LoginService,
     private readonly sessionTokens: SessionTokensService,
     private readonly passwordReset: PasswordResetService,
+    private readonly emailChange: EmailChangeService,
   ) {}
 
   @Public()
@@ -301,5 +304,37 @@ export class AuthController {
   })
   async resetPassword(@Body() body: ResetPasswordDto): Promise<void> {
     await this.passwordReset.resetPassword(body.token, body.password);
+  }
+
+  // Public: the link is the credential, and it may be opened on a device
+  // that is not signed in.
+  @Public()
+  @Post('email/confirm')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Confirm a new email',
+    description:
+      'Moves the account to the address the link was sent to (see POST /me/email). The link ' +
+      'works once. The old address gets a notice with the new one masked. Password reset ' +
+      'links sent to the old address stop working. Sessions stay signed in.',
+  })
+  @ApiNoContentResponse({ description: 'Email changed.' })
+  @ApiBadRequestResponse({
+    type: ErrorResponseDto,
+    description:
+      'Invalid body: code VALIDATION_FAILED. code TOKEN_INVALID: unknown or already used ' +
+      'link, or a newer request replaced it. code TOKEN_EXPIRED: the link is older than ' +
+      '24 hours.',
+  })
+  @ApiForbiddenResponse({
+    type: ErrorResponseDto,
+    description: 'code ACCOUNT_BLOCKED: the account was blocked after the link was sent.',
+  })
+  @ApiConflictResponse({
+    type: ErrorResponseDto,
+    description: 'code EMAIL_TAKEN: another account took this email after the link was sent.',
+  })
+  async confirmEmail(@Body() body: ConfirmEmailDto): Promise<void> {
+    await this.emailChange.confirm(body.token);
   }
 }

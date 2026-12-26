@@ -8,6 +8,7 @@ export * from './enums/error-code.enum.js';
 export * from './enums/validation-error-code.enum.js';
 export * from './http/api-exception.filter.js';
 export * from './http/cookies.js';
+export * from './utils/mask-email.js';
 export * from './utils/normalize.js';
 export * from './utils/token.js';
 export * from './validation/matches-property.decorator.js';
