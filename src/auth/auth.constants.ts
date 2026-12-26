@@ -60,3 +60,12 @@ export const SESSION_KEY_PREFIX = 'session:user:';
  */
 export const REFRESH_TOKEN_COOKIE = 'refreshToken';
 export const REFRESH_TOKEN_COOKIE_PATH = '/api/v1/auth';
+
+/**
+ * Failed sign-ins with one email, from any address, before sign-in with it is
+ * refused (429) until the window ends. A successful sign-in starts over.
+ */
+export const SIGN_IN_FAILURES_PER_EMAIL = { limit: 5, ttl: 15 * 60_000 } as const;
+
+/** Account emails (activation, password reset, email change) to one address in a window. */
+export const EMAILS_PER_ADDRESS = { limit: 5, ttl: 15 * 60_000 } as const;

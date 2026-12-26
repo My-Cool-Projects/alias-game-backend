@@ -11,6 +11,7 @@ import {
 } from '@nestjs/swagger';
 
 import { ErrorResponseDto } from '../common/index.js';
+import { RateLimit } from '../throttling/rate-limit.decorator.js';
 import type { User } from '../users/user.entity.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { PasswordChangeService } from './password-change.service.js';
@@ -28,6 +29,7 @@ export class PasswordChangeController {
   constructor(private readonly passwordChange: PasswordChangeService) {}
 
   @Post('password')
+  @RateLimit('passwordCheck')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Change the password',

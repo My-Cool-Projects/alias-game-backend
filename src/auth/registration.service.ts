@@ -9,6 +9,7 @@ import { UsersRepository } from '../users/users.repository.js';
 import { ActivationLinksService } from './activation-links.service.js';
 import { emailTaken } from './auth.errors.js';
 import type { IssuedEmailToken, Registration } from './auth.types.js';
+import { EmailRateLimits } from './email-rate-limits.service.js';
 
 /**
  * Registration: creates an account without a password and emails an activation
@@ -21,9 +22,11 @@ export class RegistrationService {
     private readonly dataSource: DataSource,
     private readonly users: UsersRepository,
     private readonly activationLinks: ActivationLinksService,
+    private readonly rateLimits: EmailRateLimits,
   ) {}
 
   async register(registration: Registration): Promise<void> {
+    await this.rateLimits.consumeEmailTo(registration.email);
     const { recipient, token } = await this.saveRegistration(registration);
     // After the commit. If queueing fails, registering again sends a new link.
     await this.activationLinks.send(recipient, token);

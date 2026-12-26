@@ -12,6 +12,7 @@ import {
 } from '@nestjs/swagger';
 
 import { ErrorResponseDto } from '../common/index.js';
+import { RateLimit } from '../throttling/rate-limit.decorator.js';
 import type { User } from '../users/user.entity.js';
 import { ChangeEmailDto } from './dto/change-email.dto.js';
 import { EmailChangeService } from './email-change.service.js';
@@ -30,6 +31,7 @@ export class EmailChangeController {
   constructor(private readonly emailChange: EmailChangeService) {}
 
   @Post('email')
+  @RateLimit('sendsEmail')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Ask to change the email',

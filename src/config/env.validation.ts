@@ -98,6 +98,27 @@ export class EnvironmentVariables {
   @IsBoolean()
   SWAGGER_ENABLED: boolean = false;
 
+  /**
+   * Rate limits on requests (429). Tests turn them off; production refuses to
+   * start without them.
+   */
+  @Transform(toBoolean)
+  @IsBoolean()
+  THROTTLE_ENABLED: boolean = true;
+
+  /**
+   * How many reverse proxies stand in front of the app (Express "trust proxy").
+   * 0: the client address is the connection's, and X-Forwarded-For is ignored.
+   * Set it to the real number: with too many, a client picks its own address
+   * in X-Forwarded-For and escapes the rate limits; with 0 behind a proxy,
+   * every client shares the proxy's address.
+   */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  TRUST_PROXY: number = 0;
+
   @IsString()
   @IsNotEmpty()
   DATABASE_HOST: string = 'localhost';
@@ -185,6 +206,9 @@ export function validate(config: Record<string, unknown>): EnvironmentVariables 
 
   if (errors.length > 0) {
     throw new Error(`Invalid environment variables:\n${formatErrors(errors)}`);
+  }
+  if (validatedConfig.NODE_ENV === Environment.Production && !validatedConfig.THROTTLE_ENABLED) {
+    throw new Error('Invalid environment variables:\nTHROTTLE_ENABLED: must be true in production');
   }
 
   return validatedConfig;

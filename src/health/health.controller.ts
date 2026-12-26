@@ -2,6 +2,7 @@ import { Public } from '@nestjs/authentication';
 import { Controller, Get, UseFilters, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService, TypeOrmHealthIndicator } from '@nestjs/terminus';
+import { SkipThrottle } from '@nestjs/throttler';
 
 import { HealthExceptionFilter } from './health-exception.filter.js';
 import { RedisHealthIndicator } from './redis.health.js';
@@ -17,6 +18,8 @@ import { RedisHealthIndicator } from './redis.health.js';
  */
 @ApiTags('health')
 @Public()
+// Probes of the orchestrator: a 429 would read as an outage.
+@SkipThrottle()
 @UseFilters(HealthExceptionFilter)
 @Controller({ version: VERSION_NEUTRAL })
 export class HealthController {

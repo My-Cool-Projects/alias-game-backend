@@ -17,6 +17,9 @@ export default defineConfig({
       LOG_LEVEL: 'silent',
       // A test-only key; real ones come from the environment.
       ACCESS_TOKEN_SECRET: 'e2e-access-token-secret-0123456789abcdef',
+      // Suites sign in and send mail far more often than the limits allow, all
+      // from one address; test/throttling.e2e-spec.ts turns them on.
+      THROTTLE_ENABLED: 'false',
     },
     include: ['**/*.e2e-spec.ts'],
     // One file at a time: every file starts the whole app, and the apps share the

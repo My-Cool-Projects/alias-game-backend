@@ -22,6 +22,7 @@ import {
 } from './auth.constants.js';
 import { accountBlocked, emailTaken, invalidCurrentPassword, tokenInvalid } from './auth.errors.js';
 import type { ConfirmedEmailChange } from './auth.types.js';
+import { EmailRateLimits } from './email-rate-limits.service.js';
 import { assertUsable } from './email-token.rules.js';
 import { EmailTokensRepository } from './email-tokens.repository.js';
 import { EmailChangeMail } from './mails/email-change.mail.js';
@@ -43,6 +44,7 @@ export class EmailChangeService {
     private readonly mailQueue: MailQueue,
     // Explicit token: decorator metadata cannot name a type alias.
     @Inject(ConfigService) private readonly config: AppConfig,
+    private readonly rateLimits: EmailRateLimits,
   ) {}
 
   /** Emails the confirmation link to `newEmail`; a previous request stops working. */
@@ -62,6 +64,7 @@ export class EmailChangeService {
       throw emailTaken();
     }
 
+    await this.rateLimits.consumeEmailTo(email);
     const token = await this.dataSource.transaction(
       async (manager) =>
         await this.emailTokens.issue(manager, user.id, 'emailChange', EMAIL_CHANGE_TTL_MS, email),
