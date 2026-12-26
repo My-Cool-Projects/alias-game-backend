@@ -5,7 +5,7 @@ import { EntityManager, Repository } from 'typeorm';
 
 import { normalizeEmail, normalizeNickname } from '../common/index.js';
 import { User } from './user.entity.js';
-import type { NewUser, ProfileChanges, RegistrationChanges } from './user.types.js';
+import type { NewAdmin, NewUser, ProfileChanges, RegistrationChanges } from './user.types.js';
 
 /**
  * Queries on the users table. Other modules use this instead of the TypeORM
@@ -43,6 +43,26 @@ export class UsersRepository {
         nicknameNorm: normalizeNickname(user.nickname),
         uiLocale: user.uiLocale,
         dataConsentAt: user.dataConsentAt,
+      }),
+    );
+  }
+
+  /**
+   * Inserts an activated administrator; a taken email or nickname fails with a
+   * unique violation. Consent and activation are dated `createdAt`: the person
+   * running the CLI command enters the account's details and password.
+   */
+  async insertAdmin(admin: NewAdmin): Promise<User> {
+    return await this.users.save(
+      this.users.create({
+        email: normalizeEmail(admin.email),
+        nickname: admin.nickname,
+        nicknameNorm: normalizeNickname(admin.nickname),
+        passwordHash: admin.passwordHash,
+        role: 'admin',
+        uiLocale: admin.uiLocale,
+        dataConsentAt: admin.createdAt,
+        activatedAt: admin.createdAt,
       }),
     );
   }

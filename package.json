@@ -44,10 +44,13 @@
     "migration:run": "npm run build && npm run migration:run:prod",
     "migration:run:prod": "npm run typeorm -- migration:run -d dist/database/data-source.js",
     "migration:revert": "npm run build && npm run typeorm -- migration:revert -d dist/database/data-source.js",
-    "migration:show": "npm run build && npm run typeorm -- migration:show -d dist/database/data-source.js"
+    "migration:show": "npm run build && npm run typeorm -- migration:show -d dist/database/data-source.js",
+    "admin:create": "npm run build && npm run admin:create:prod --",
+    "admin:create:prod": "node --env-file-if-exists=.env dist/cli/create-admin.js"
   },
   "dependencies": {
     "@nestjs/authentication": "^1.1.0",
+    "@nestjs/authorization": "^1.0.0",
     "@nestjs/bullmq": "^12.1.0",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.2",

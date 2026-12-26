@@ -1,4 +1,5 @@
 import { CurrentUser } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
@@ -22,6 +23,8 @@ import { EmailChangeService } from './email-change.service.js';
  */
 @ApiTags('me')
 @ApiBearerAuth()
+// Any signed-in user, for their own account.
+@Can.Anyone()
 @Controller('me')
 export class EmailChangeController {
   constructor(private readonly emailChange: EmailChangeService) {}

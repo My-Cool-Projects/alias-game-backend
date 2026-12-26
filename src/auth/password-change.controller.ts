@@ -1,4 +1,5 @@
 import { CurrentUser } from '@nestjs/authentication';
+import { Can } from '@nestjs/authorization';
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -20,6 +21,8 @@ import { PasswordChangeService } from './password-change.service.js';
  */
 @ApiTags('me')
 @ApiBearerAuth()
+// Any signed-in user, for their own account.
+@Can.Anyone()
 @Controller('me')
 export class PasswordChangeController {
   constructor(private readonly passwordChange: PasswordChangeService) {}

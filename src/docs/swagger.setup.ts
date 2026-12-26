@@ -33,5 +33,8 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
  * Call it only where docs are allowed (SWAGGER_ENABLED), after configureApp().
  */
 export function setupSwagger(app: INestApplication): void {
-  SwaggerModule.setup(SWAGGER_PATH, app, () => createOpenApiDocument(app));
+  SwaggerModule.setup(SWAGGER_PATH, app, () => createOpenApiDocument(app), {
+    // Shows x-roles (who may call an operation, from @Roles()) in the UI.
+    swaggerOptions: { showExtensions: true },
+  });
 }
