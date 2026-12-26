@@ -2,6 +2,7 @@
 
 import { PostgreSqlContainer, StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { RedisContainer, StartedRedisContainer } from '@testcontainers/redis';
+import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
 import { DataSource, type MigrationInterface } from 'typeorm';
 import type { TestProject } from 'vitest/node';
 
@@ -12,28 +13,42 @@ type MigrationClass = new () => MigrationInterface;
 // Same major versions as docker/local/docker-compose.yml.
 const POSTGRES_IMAGE = 'postgres:18-alpine';
 const REDIS_IMAGE = 'redis:8-alpine';
+const MAILPIT_IMAGE = 'axllent/mailpit:v1';
+const MAILPIT_SMTP_PORT = 1025;
+const MAILPIT_HTTP_PORT = 8025;
 
 declare module 'vitest' {
   export interface ProvidedContext {
     /** Environment variables pointing the app at the test containers. */
     testEnv: Record<string, string>;
+    /** Base URL of the Mailpit API (test/support/mailpit.ts), e.g. http://localhost:32768. */
+    mailpitUrl: string;
   }
 }
 
 /**
- * Starts throwaway PostgreSQL and Redis containers once per e2e run, applies
- * the migrations, and hands the connection settings to the test workers
- * (test/setup/containers.env.ts). Needs a running Docker daemon only; the
- * local docker-compose services are not used.
+ * Starts throwaway PostgreSQL, Redis and Mailpit containers once per e2e run,
+ * applies the migrations, and hands the connection settings to the test
+ * workers (test/setup/containers.env.ts). Needs a running Docker daemon only;
+ * the local docker-compose services are not used, so no test email reaches
+ * the developer's Mailpit.
  */
 export default async function setup({ provide }: TestProject): Promise<() => Promise<void>> {
-  const [postgres, redis]: [StartedPostgreSqlContainer, StartedRedisContainer] = await Promise.all([
+  const [postgres, redis, mailpit]: [
+    StartedPostgreSqlContainer,
+    StartedRedisContainer,
+    StartedTestContainer,
+  ] = await Promise.all([
     new PostgreSqlContainer(POSTGRES_IMAGE)
       .withDatabase('alias_test')
       .withUsername('alias')
       .withPassword('alias')
       .start(),
     new RedisContainer(REDIS_IMAGE).start(),
+    new GenericContainer(MAILPIT_IMAGE)
+      .withExposedPorts(MAILPIT_SMTP_PORT, MAILPIT_HTTP_PORT)
+      .withWaitStrategy(Wait.forHttp('/readyz', MAILPIT_HTTP_PORT))
+      .start(),
   ]);
 
   const database = {
@@ -71,9 +86,11 @@ export default async function setup({ provide }: TestProject): Promise<() => Pro
     REDIS_HOST: redis.getHost(),
     REDIS_PORT: String(redis.getPort()),
     REDIS_PASSWORD: '',
+    SMTP_URL: `smtp://${mailpit.getHost()}:${mailpit.getMappedPort(MAILPIT_SMTP_PORT)}`,
   });
+  provide('mailpitUrl', `http://${mailpit.getHost()}:${mailpit.getMappedPort(MAILPIT_HTTP_PORT)}`);
 
   return async () => {
-    await Promise.all([postgres.stop(), redis.stop()]);
+    await Promise.all([postgres.stop(), redis.stop(), mailpit.stop()]);
   };
 }
