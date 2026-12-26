@@ -1,5 +1,5 @@
 /** What a link sent by email does. */
-export const EMAIL_TOKEN_PURPOSES = ['activation', 'passwordReset'] as const;
+export const EMAIL_TOKEN_PURPOSES = ['activation', 'passwordReset', 'emailChange'] as const;
 
 /** Values of `code` in auth error bodies (see auth.errors.ts). */
 export const AUTH_ERROR_CODES = {
