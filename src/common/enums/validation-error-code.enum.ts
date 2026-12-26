@@ -26,6 +26,8 @@ export enum ValidationErrorCode {
   MAX_STRING_LENGTH_255 = 'MAX_STRING_LENGTH_255',
 
   INVALID_EMAIL = 'INVALID_EMAIL',
+  /** The new email is the account's current one. */
+  SAME_EMAIL = 'SAME_EMAIL',
   /** Allowed: Latin or Cyrillic (ru, uk) letters, digits, "_" and "-". */
   INVALID_NICKNAME_CHARACTERS = 'INVALID_NICKNAME_CHARACTERS',
   /** Not one of en, ru, uk. */

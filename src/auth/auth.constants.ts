@@ -31,6 +31,13 @@ export const PASSWORD_RESET_TTL_MS = PASSWORD_RESET_TTL_MINUTES * 60 * 1000;
 /** Frontend page that sets a new password: FRONTEND_URL/reset?token=... */
 export const PASSWORD_RESET_PATH = '/reset';
 
+/** How long a link confirming a new email works. */
+export const EMAIL_CHANGE_TTL_HOURS = 24;
+export const EMAIL_CHANGE_TTL_MS = EMAIL_CHANGE_TTL_HOURS * 60 * 60 * 1000;
+
+/** Frontend page that confirms a new email: FRONTEND_URL/confirm-email?token=... */
+export const EMAIL_CHANGE_PATH = '/confirm-email';
+
 /** Lifetime of an access token: a blocked user or a revoked session keeps it until then. */
 export const ACCESS_TOKEN_TTL = '15m';
 /** Lifetime of one refresh token; each refresh issues a new one. */

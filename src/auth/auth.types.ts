@@ -51,6 +51,32 @@ export interface PasswordResetMailData {
   validMinutes: number;
 }
 
+/** Data of the email that confirms a new address; sent to that address. */
+export interface EmailChangeMailData {
+  /** Frontend page that confirms the change; carries the one-time token. */
+  link: string;
+  nickname: string;
+  /** How long the link works, in hours. */
+  validHours: number;
+}
+
+/** Data of the notice sent to the old address once the change is confirmed. */
+export interface EmailChangedMailData {
+  nickname: string;
+  /** The new address, masked: `n***@example.com`. */
+  newEmail: string;
+}
+
+/** A confirmed email change, for the notice to the old address. */
+export interface ConfirmedEmailChange {
+  /** The account as it was locked, before the change. */
+  user: User;
+  oldEmail: string;
+  newEmail: string;
+  /** The link's token id: the notice's job id. */
+  tokenId: string;
+}
+
 /** What a sign-in returns to the route: the refresh token goes into a cookie, not the body. */
 export interface SignedIn {
   accessToken: string;

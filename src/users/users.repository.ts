@@ -103,4 +103,9 @@ export class UsersRepository {
       },
     );
   }
+
+  /** Moves the account to a new email; a taken one fails with a unique violation (usersEmailUq). */
+  async changeEmail(manager: EntityManager, id: string, email: string): Promise<void> {
+    await manager.getRepository(User).update({ id }, { email: normalizeEmail(email) });
+  }
 }
