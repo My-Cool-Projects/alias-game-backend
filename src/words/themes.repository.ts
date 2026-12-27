@@ -31,6 +31,15 @@ export class ThemesRepository {
     return await this.themes.find({ relations: { translations: true }, order: { code: 'ASC' } });
   }
 
+  /** Themes offered for new rooms, with their titles, by code. */
+  async findActive(): Promise<Theme[]> {
+    return await this.themes.find({
+      where: { isActive: true },
+      relations: { translations: true },
+      order: { code: 'ASC' },
+    });
+  }
+
   async findById(id: number): Promise<Theme | null> {
     return await this.themes.findOne({ where: { id }, relations: { translations: true } });
   }

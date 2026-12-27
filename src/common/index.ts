@@ -13,6 +13,7 @@ export * from './http/openapi.js';
 export * from './http/too-many-requests.exception.js';
 export * from './utils/mask-email.js';
 export * from './utils/normalize.js';
+export * from './utils/shuffle.js';
 export * from './utils/token.js';
 export * from './validation/int-in-range.decorator.js';
 export * from './validation/length-code.js';
