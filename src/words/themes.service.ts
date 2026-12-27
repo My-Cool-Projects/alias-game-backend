@@ -8,11 +8,12 @@ import {
   uniqueViolationConstraint,
   ValidationErrorCode,
   validationFailed,
+  type Locale,
 } from '../common/index.js';
 import type { Theme } from './theme.entity.js';
 import { ThemesRepository, type LiveWordCount } from './themes.repository.js';
 import { themeCodeTaken, themeHasWords, themeNotFound } from './words.errors.js';
-import type { AdminTheme, NewTheme, ThemeChanges } from './words.types.js';
+import type { AdminTheme, NewTheme, PlayableTheme, ThemeChanges } from './words.types.js';
 
 /**
  * Themes of the dictionary, for the admin routes. A theme with words is never
@@ -31,6 +32,23 @@ export class ThemesService {
       this.themes.countLiveWords(),
     ]);
     return themes.map((theme) => toAdminTheme(theme, counts));
+  }
+
+  /**
+   * Themes a room can be created with: active ones with live words, in the
+   * game language when one is given.
+   */
+  async listPlayable(language?: Locale): Promise<PlayableTheme[]> {
+    const [themes, counts] = await Promise.all([
+      this.themes.findActive(),
+      this.themes.countLiveWords(),
+    ]);
+    return themes
+      .map((theme) => toAdminTheme(theme, counts))
+      .filter(({ liveWords }) =>
+        language ? liveWords[language] > 0 : LOCALES.some((locale) => liveWords[locale] > 0),
+      )
+      .map(({ id, code, titles, liveWords }) => ({ id, code, titles, words: liveWords }));
   }
 
   async create(theme: NewTheme): Promise<AdminTheme> {

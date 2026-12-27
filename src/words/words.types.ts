@@ -67,3 +67,12 @@ export interface WordChanges {
   text?: string;
   themeId?: number;
 }
+
+/** A theme a room can be created with, as GET /themes lists it. */
+export interface PlayableTheme {
+  id: number;
+  code: string;
+  titles: Record<Locale, string>;
+  /** Live words per game language. */
+  words: Record<Locale, number>;
+}
