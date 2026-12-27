@@ -22,6 +22,12 @@ export const WORD_PAGE_MAX = 200;
 /** live: new rooms can get them; retired: rooms created before still play them. */
 export const WORD_STATUSES = ['live', 'retired', 'all'] as const;
 
+/**
+ * Redis key of a game's word pool (technical spec: `game:{roomId}:pool`). One
+ * game at a time per room; a new game fills it again.
+ */
+export const gamePoolKey = (roomId: string) => `game:${roomId}:pool`;
+
 /** Values of `code` in dictionary error bodies (see words.errors.ts). */
 export const WORDS_ERROR_CODES = {
   themeNotFound: 'THEME_NOT_FOUND',

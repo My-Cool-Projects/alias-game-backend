@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, IsNull, Repository } from 'typeorm';
 
 import { Word } from './word.entity.js';
-import type { NewWord, WordFilter } from './words.types.js';
+import type { NewWord, PoolSource, PoolWord, WordFilter } from './words.types.js';
 
 /** LIKE treats these as wildcards; a search matches them as typed. */
 const LIKE_SPECIAL = /[\\%_]/g;
@@ -34,6 +34,21 @@ export class WordsRepository {
       query.andWhere('word.textNorm LIKE :pattern', { pattern });
     }
     return await query.getMany();
+  }
+
+  /**
+   * The words of a theme and language in the dictionary as it was at `asOf`:
+   * added by then and not retired by then.
+   */
+  async findInVersion({ language, themeId, asOf }: PoolSource): Promise<PoolWord[]> {
+    return await this.words
+      .createQueryBuilder('word')
+      .select(['word.id', 'word.text', 'word.textNorm'])
+      .where('word.language = :language AND word.themeId = :themeId', { language, themeId })
+      .andWhere('word.addedAt <= :asOf', { asOf })
+      .andWhere('(word.retiredAt IS NULL OR word.retiredAt > :asOf)', { asOf })
+      .orderBy('word.id', 'ASC')
+      .getMany();
   }
 
   async exists(id: number): Promise<boolean> {

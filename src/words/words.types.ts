@@ -68,6 +68,24 @@ export interface WordChanges {
   themeId?: number;
 }
 
+/** Where a game's words come from: fixed when the room is created. */
+export interface PoolSource {
+  language: Locale;
+  themeId: number;
+  /**
+   * The room's creation time: the dictionary version it plays. Words added
+   * later, or retired before, are left out.
+   */
+  asOf: Date;
+}
+
+/** A word in a game's pool: what the explainer sees and answers are checked against. */
+export interface PoolWord {
+  id: number;
+  text: string;
+  textNorm: string;
+}
+
 /** A theme a room can be created with, as GET /themes lists it. */
 export interface PlayableTheme {
   id: number;
