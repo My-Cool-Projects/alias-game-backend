@@ -1,6 +1,7 @@
 // Functions, types and constants shared across feature modules.
 // Plain code only: no Nest modules or providers here.
 export * from './constants/locales.js';
+export * from './database/foreign-key-violation.js';
 export * from './database/sql.js';
 export * from './database/unique-violation.js';
 export * from './dto/error-response.dto.js';
@@ -13,6 +14,7 @@ export * from './http/too-many-requests.exception.js';
 export * from './utils/mask-email.js';
 export * from './utils/normalize.js';
 export * from './utils/token.js';
+export * from './validation/int-in-range.decorator.js';
 export * from './validation/length-code.js';
 export * from './validation/matches-property.decorator.js';
 export * from './validation/transforms.js';
