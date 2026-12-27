@@ -1,4 +1,4 @@
-import { isWordOfLanguage, normalizeWordText } from './word-text.js';
+import { checkWordText, isWordOfLanguage, normalizeWordText } from './word-text.js';
 
 describe('normalizeWordText', () => {
   it.each([
@@ -29,5 +29,18 @@ describe('isWordOfLanguage', () => {
     ['cat-', 'en', false],
   ] as const)('%j in %s: %s', (text, language, expected) => {
     expect(isWordOfLanguage(text, language)).toBe(expected);
+  });
+});
+
+describe('checkWordText', () => {
+  it.each([
+    ['  морской   ёж ', 'ru', { text: 'морской ёж' }],
+    ['хом\u2019як', 'uk', { text: "хом'як" }],
+    ['   ', 'en', { code: 'MUST_NOT_BE_EMPTY' }],
+    ['a'.repeat(64), 'en', { text: 'a'.repeat(64) }],
+    ['a'.repeat(65), 'en', { code: 'MAX_STRING_LENGTH_64' }],
+    ['їжак', 'ru', { code: 'INVALID_WORD_CHARACTERS' }],
+  ] as const)('%j in %s', (text, language, expected) => {
+    expect(checkWordText(text, language)).toEqual(expected);
   });
 });
