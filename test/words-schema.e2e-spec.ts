@@ -38,7 +38,9 @@ describe('Dictionary schema (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY');
+    await dataSource.query(
+      'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
+    );
     ({ id: themeId } = await dataSource.getRepository(Theme).save({ code: 'animals' }));
   });
 

@@ -7,6 +7,7 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  type Relation,
 } from 'typeorm';
 
 import { sqlStringList } from '../common/index.js';
@@ -40,7 +41,7 @@ export class EmailToken {
     referencedColumnName: 'id',
     foreignKeyConstraintName: 'emailTokensUserFk',
   })
-  user?: User;
+  user?: Relation<User>;
 
   @Column({ name: 'purpose', type: 'varchar', length: 20 })
   purpose!: EmailTokenPurpose;

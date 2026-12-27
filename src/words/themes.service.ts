@@ -88,9 +88,10 @@ export class ThemesService {
     try {
       deleted = await this.themes.delete(id);
     } catch (error) {
-      // Checked by the foreign key, not before deleting: a word added meanwhile
-      // would pass a check.
-      if (foreignKeyViolationConstraint(error) === 'wordsThemeFk') throw themeHasWords();
+      // Checked by the foreign keys, not before deleting: a word added meanwhile
+      // would pass a check. A room's theme has words too (they are never deleted).
+      const constraint = foreignKeyViolationConstraint(error);
+      if (constraint === 'wordsThemeFk' || constraint === 'roomsThemeFk') throw themeHasWords();
       throw error;
     }
     if (!deleted) throw themeNotFound();

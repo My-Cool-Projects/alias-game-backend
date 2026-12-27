@@ -1,4 +1,12 @@
-import { Check, Column, Entity, Index, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Check,
+  Column,
+  Entity,
+  Index,
+  OneToMany,
+  PrimaryGeneratedColumn,
+  type Relation,
+} from 'typeorm';
 
 import { ThemeTranslation } from './theme-translation.entity.js';
 import { THEME_CODE_MAX_LENGTH, THEME_CODE_PATTERN } from './words.constants.js';
@@ -29,5 +37,5 @@ export class Theme {
   isActive!: boolean;
 
   @OneToMany(() => ThemeTranslation, (translation) => translation.theme)
-  translations?: ThemeTranslation[];
+  translations?: Relation<ThemeTranslation[]>;
 }
