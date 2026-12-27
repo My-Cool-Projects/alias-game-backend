@@ -16,20 +16,40 @@ export enum ValidationErrorCode {
 
   MUST_BE_STRING = 'MUST_BE_STRING',
   MUST_BE_BOOLEAN = 'MUST_BE_BOOLEAN',
+  MUST_BE_INTEGER = 'MUST_BE_INTEGER',
+  MUST_BE_ARRAY = 'MUST_BE_ARRAY',
+  MUST_BE_OBJECT = 'MUST_BE_OBJECT',
   MUST_NOT_BE_EMPTY = 'MUST_NOT_BE_EMPTY',
+  /** A number outside its range, e.g. an id below 1. */
+  OUT_OF_RANGE = 'OUT_OF_RANGE',
 
   MIN_STRING_LENGTH_3 = 'MIN_STRING_LENGTH_3',
   MIN_STRING_LENGTH_8 = 'MIN_STRING_LENGTH_8',
   MAX_STRING_LENGTH_20 = 'MAX_STRING_LENGTH_20',
+  MAX_STRING_LENGTH_40 = 'MAX_STRING_LENGTH_40',
+  MAX_STRING_LENGTH_64 = 'MAX_STRING_LENGTH_64',
+  MAX_STRING_LENGTH_80 = 'MAX_STRING_LENGTH_80',
   MAX_STRING_LENGTH_100 = 'MAX_STRING_LENGTH_100',
   MAX_STRING_LENGTH_128 = 'MAX_STRING_LENGTH_128',
   MAX_STRING_LENGTH_255 = 'MAX_STRING_LENGTH_255',
+
+  ARRAY_MIN_SIZE_1 = 'ARRAY_MIN_SIZE_1',
+  ARRAY_MAX_SIZE_500 = 'ARRAY_MAX_SIZE_500',
 
   INVALID_EMAIL = 'INVALID_EMAIL',
   /** The new email is the account's current one. */
   SAME_EMAIL = 'SAME_EMAIL',
   /** Allowed: Latin or Cyrillic (ru, uk) letters, digits, "_" and "-". */
   INVALID_NICKNAME_CHARACTERS = 'INVALID_NICKNAME_CHARACTERS',
+  /** Theme codes: lower-case Latin letters and digits in hyphen-separated parts, e.g. `sci-fi`. */
+  INVALID_THEME_CODE = 'INVALID_THEME_CODE',
+  /**
+   * A word not spelled with the letters of its game language (and spaces,
+   * hyphens, the apostrophe in en and uk), e.g. a Ukrainian word in ru.
+   */
+  INVALID_WORD_CHARACTERS = 'INVALID_WORD_CHARACTERS',
+  /** Not one of live, retired, all. */
+  INVALID_WORD_STATUS = 'INVALID_WORD_STATUS',
   /** Not one of en, ru, uk. */
   INVALID_LOCALE = 'INVALID_LOCALE',
   /** The data collection consent checkbox is not checked. */

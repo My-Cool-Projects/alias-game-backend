@@ -13,3 +13,12 @@ npm run admin:create -- --email admin@example.com --nickname Admin
 
 The password is asked twice and not shown. The account is activated at once.
 In a built image, run `npm run admin:create:prod -- ...` instead (no build step).
+
+## Fill the dictionary
+
+Themes and words are managed by an admin through the API (see Swagger UI at
+`/api/docs`): `/api/v1/admin/themes` and `/api/v1/admin/words`. Create a
+theme, then add up to 500 words of one game language per request; words the
+theme already has are skipped, so a request can be sent again. Words are never
+edited or deleted: a change or a delete retires the word, and rooms created
+before keep playing it.

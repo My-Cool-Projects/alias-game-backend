@@ -4,7 +4,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
-import { toNormalizedEmail, trimString, ValidationErrorCode } from '../common/index.js';
+import { lengthCode, toNormalizedEmail, trimString, ValidationErrorCode } from '../common/index.js';
 import {
   EMAIL_MAX_LENGTH,
   NICKNAME_MAX_LENGTH,
@@ -19,19 +19,11 @@ import {
  * (registration, password reset, profile). The OpenAPI schema is set here too,
  * since the Swagger plugin cannot see rules inside a composed decorator.
  *
- * Every rule answers with a ValidationErrorCode. A length code carries its
- * limit, so `lengthCode` checks that the code exists for the constant.
+ * Every rule answers with a ValidationErrorCode; a length code carries its
+ * limit (see lengthCode).
  */
 
 const mustBeString = { message: ValidationErrorCode.MUST_BE_STRING };
-
-function lengthCode(kind: 'MIN' | 'MAX', length: number): { message: ValidationErrorCode } {
-  const code = `${kind}_STRING_LENGTH_${length}`;
-  if (!(code in ValidationErrorCode)) {
-    throw new Error(`ValidationErrorCode has no ${code}`);
-  }
-  return { message: code as ValidationErrorCode };
-}
 
 /** Trimmed and lower-cased, as it is stored. */
 export const IsUserEmail = () =>
