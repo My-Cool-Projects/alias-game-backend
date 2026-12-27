@@ -1,0 +1,139 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+
+import { EntityManager, IsNull, Not, Repository, type FindOptionsWhere } from 'typeorm';
+
+import type { Locale } from '../common/index.js';
+import { Word } from '../words/word.entity.js';
+import { RoomPlayer } from './room-player.entity.js';
+import { Room } from './room.entity.js';
+import type { NewRoom, RoomRules, RoomStatus } from './rooms.types.js';
+
+/** What a join or a leave needs of the room it locks. */
+export interface LockedRoom {
+  id: string;
+  ownerId: string;
+  status: RoomStatus;
+}
+
+/**
+ * Queries on rooms and their players. Methods that take an EntityManager run
+ * in the caller's transaction.
+ */
+@Injectable()
+export class RoomsRepository {
+  constructor(
+    @InjectRepository(Room) private readonly rooms: Repository<Room>,
+    @InjectRepository(RoomPlayer) private readonly players: Repository<RoomPlayer>,
+    @InjectRepository(Word) private readonly words: Repository<Word>,
+  ) {}
+
+  /**
+   * An open room (not closed) with its theme titles and its players, in the
+   * order they joined; null when there is none.
+   */
+  async findOpen(where: { code: string } | { id: string }): Promise<Room | null> {
+    return await this.rooms.findOne({
+      where: { ...where, status: Not<RoomStatus>('closed') } as FindOptionsWhere<Room>,
+      relations: { theme: { translations: true }, players: { user: true } },
+      // Of the users, the nickname only: other players see it.
+      select: {
+        id: true,
+        code: true,
+        ownerId: true,
+        language: true,
+        roundSeconds: true,
+        targetScore: true,
+        rules: true,
+        status: true,
+        createdAt: true,
+        theme: { id: true, code: true, translations: { themeId: true, locale: true, title: true } },
+        players: {
+          roomId: true,
+          userId: true,
+          teamNo: true,
+          joinedAt: true,
+          user: { id: true, nickname: true },
+        },
+      },
+      order: { players: { joinedAt: 'ASC', userId: 'ASC' } },
+    });
+  }
+
+  /** The id of the room the user is in, or null. */
+  async findRoomIdOfUser(userId: string): Promise<string | null> {
+    const player = await this.players.findOne({ select: { roomId: true }, where: { userId } });
+    return player?.roomId ?? null;
+  }
+
+  /**
+   * Whether new rooms can play the theme in the language: it is active and has
+   * live words there.
+   */
+  async isThemePlayable(themeId: number, language: Locale): Promise<boolean> {
+    return await this.words.exists({
+      where: { themeId, language, retiredAt: IsNull(), theme: { isActive: true } },
+    });
+  }
+
+  /** Inserts the room; a taken code fails with a unique violation. */
+  async insert(
+    manager: EntityManager,
+    room: NewRoom & { code: string; ownerId: string; rules: RoomRules },
+  ): Promise<string> {
+    const { identifiers } = await manager.getRepository(Room).insert(room);
+    return (identifiers[0] as { id: string }).id;
+  }
+
+  /**
+   * The open room with this code, locked until the transaction ends, so joins
+   * and leaves of one room run one after another; null when there is none.
+   */
+  async lockOpenByCode(manager: EntityManager, code: string): Promise<LockedRoom | null> {
+    return await manager.getRepository(Room).findOne({
+      select: { id: true, ownerId: true, status: true },
+      where: { code, status: Not<RoomStatus>('closed') },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
+  async isPlayer(manager: EntityManager, roomId: string, userId: string): Promise<boolean> {
+    return await manager.getRepository(RoomPlayer).exists({ where: { roomId, userId } });
+  }
+
+  async countPlayers(manager: EntityManager, roomId: string): Promise<number> {
+    return await manager.getRepository(RoomPlayer).count({ where: { roomId } });
+  }
+
+  /** A user in another room fails with a unique violation (roomPlayersUserUq). */
+  async insertPlayer(manager: EntityManager, roomId: string, userId: string): Promise<void> {
+    await manager.getRepository(RoomPlayer).insert({ roomId, userId });
+  }
+
+  /** False when the user is not in the room. */
+  async deletePlayer(manager: EntityManager, roomId: string, userId: string): Promise<boolean> {
+    const { affected } = await manager.getRepository(RoomPlayer).delete({ roomId, userId });
+    return affected === 1;
+  }
+
+  /** The player who joined first, the next host; null in an empty room. */
+  async findFirstPlayer(manager: EntityManager, roomId: string): Promise<string | null> {
+    const player = await manager.getRepository(RoomPlayer).findOne({
+      select: { userId: true },
+      where: { roomId },
+      order: { joinedAt: 'ASC', userId: 'ASC' },
+    });
+    return player?.userId ?? null;
+  }
+
+  async setOwner(manager: EntityManager, roomId: string, ownerId: string): Promise<void> {
+    await manager.getRepository(Room).update({ id: roomId }, { ownerId });
+  }
+
+  /** Closes the room at the database's time; its code stays taken. */
+  async close(manager: EntityManager, roomId: string): Promise<void> {
+    await manager
+      .getRepository(Room)
+      .update({ id: roomId }, { status: 'closed', closedAt: () => 'now()' });
+  }
+}
