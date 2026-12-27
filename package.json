@@ -46,7 +46,9 @@
     "migration:revert": "npm run build && npm run typeorm -- migration:revert -d dist/database/data-source.js",
     "migration:show": "npm run build && npm run typeorm -- migration:show -d dist/database/data-source.js",
     "admin:create": "npm run build && npm run admin:create:prod --",
-    "admin:create:prod": "node --env-file-if-exists=.env dist/cli/create-admin.js"
+    "admin:create:prod": "node --env-file-if-exists=.env dist/cli/create-admin.js",
+    "words:import": "npm run build && npm run words:import:prod --",
+    "words:import:prod": "node --env-file-if-exists=.env dist/cli/import-words.js"
   },
   "dependencies": {
     "@nestjs/authentication": "^1.1.0",
