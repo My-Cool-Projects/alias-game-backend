@@ -1,19 +1,29 @@
 import { AddressInfo } from 'node:net';
 
+import { PasswordHasher } from '@nestjs/authentication';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { io, Socket } from 'socket.io-client';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp, configureWebSockets } from './../src/app.setup.js';
-import { GAME_NAMESPACE, GameGateway } from './../src/game/game.gateway.js';
+import { GAME_NAMESPACE } from './../src/game/game.constants.js';
+import { GameGateway } from './../src/game/game.gateway.js';
 
 // Redis comes from Testcontainers. Matches CORS_ORIGINS in vitest.config.e2e.ts.
 const ALLOWED_ORIGIN = 'http://localhost:5173';
+const PASSWORD = 'correct horse battery';
+const hasher = new PasswordHasher({ logN: 10 });
 
 async function startApp(): Promise<{ app: INestApplication; url: string }> {
-  const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(PasswordHasher)
+    .useValue(hasher)
+    .compile();
   const app = moduleFixture.createNestApplication();
   configureApp(app);
   await configureWebSockets(app);
@@ -23,8 +33,17 @@ async function startApp(): Promise<{ app: INestApplication; url: string }> {
   return { app, url: `http://127.0.0.1:${port}${GAME_NAMESPACE}` };
 }
 
+/** The access token of a signed-in user: only they may open a socket (see game-socket-auth). */
+let token = '';
+
 function connect(url: string, options: Parameters<typeof io>[1] = {}): Socket {
-  return io(url, { transports: ['websocket'], reconnection: false, forceNew: true, ...options });
+  return io(url, {
+    transports: ['websocket'],
+    reconnection: false,
+    forceNew: true,
+    auth: { token },
+    ...options,
+  });
 }
 
 function waitFor<T = unknown>(socket: Socket, event: string): Promise<T> {
@@ -40,6 +59,20 @@ describe('WebSockets (e2e)', () => {
     // Two instances sharing one Redis, as behind a load balancer.
     first = await startApp();
     second = await startApp();
+
+    const dataSource = first.app.get<DataSource>(getDataSourceToken());
+    await dataSource.query('TRUNCATE "users" CASCADE');
+    await dataSource.query(
+      `INSERT INTO "users" ("email", "nickname", "nicknameNorm", "role", "dataConsentAt",
+         "passwordHash", "activatedAt")
+       VALUES ('player@example.com', 'Player_1', 'player_1', 'player', now(), $1, now())`,
+      [await hasher.hash(PASSWORD)],
+    );
+    const { body } = await request(first.app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'player@example.com', password: PASSWORD })
+      .expect(200);
+    token = (body as { accessToken: string }).accessToken;
   });
 
   afterEach(() => {

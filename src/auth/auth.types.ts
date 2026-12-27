@@ -85,6 +85,30 @@ export interface SignedIn {
   refreshToken: string;
 }
 
+/**
+ * A session that ended while it may have sockets open: the game gateway tells
+ * them (`session:revoked`) and disconnects them.
+ */
+export interface SessionRevocation {
+  userId: string;
+  code: typeof AUTH_ERROR_CODES.sessionReplaced | typeof AUTH_ERROR_CODES.sessionEnded;
+  /**
+   * The session of a new sign-in, which replaced the others: its sockets stay.
+   * Left out, every socket of the account closes (one session per account).
+   */
+  kept?: string;
+}
+
+/**
+ * What a socket keeps from its handshake (`socket.data.session`): its events
+ * are checked against this session, not against the access token, which
+ * expires while the socket stays open.
+ */
+export interface SocketSession {
+  userId: string;
+  sid: string;
+}
+
 // Types `@CurrentUser()`, `@CurrentSession()` and AuthenticationContext:
 // AccessTokenAuth loads the User entity on every request, and its session is
 // the access token's claims (`sid` among them).

@@ -2,6 +2,10 @@
 
 Real-time browser word-guessing game Alias for two teams.
 
+## API
+
+REST: Swagger UI at `/api/docs`. Game socket: [docs/socket-events.md](docs/socket-events.md).
+
 ## Create an administrator
 
 Registration never makes an admin. Create one from the command line, with the
