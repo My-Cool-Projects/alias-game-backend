@@ -14,6 +14,7 @@ import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
 import { QueueModule } from './queue/queue.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { RoomsModule } from './rooms/rooms.module.js';
 import { ThrottlingModule } from './throttling/throttling.module.js';
 import { UsersModule } from './users/users.module.js';
 import { WordsModule } from './words/words.module.js';
@@ -36,6 +37,7 @@ import { WordsModule } from './words/words.module.js';
     // After AuthModule: limits count per signed-in user (see ThrottlingModule).
     ThrottlingModule,
     WordsModule,
+    RoomsModule,
     GameModule,
   ],
   controllers: [AppController],

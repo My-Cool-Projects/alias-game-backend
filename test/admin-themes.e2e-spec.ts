@@ -66,7 +66,9 @@ describe('Admin themes (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY');
+    await dataSource.query(
+      'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
+    );
   });
 
   afterAll(async () => {

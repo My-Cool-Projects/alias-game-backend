@@ -58,7 +58,9 @@ describe('Game word pool (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY');
+    await dataSource.query(
+      'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
+    );
     [{ id: animals }] = (await dataSource.query(
       `INSERT INTO "themes" ("code") VALUES ('animals') RETURNING "id"`,
     )) as [{ id: number }];

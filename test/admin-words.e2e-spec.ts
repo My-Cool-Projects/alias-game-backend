@@ -80,7 +80,9 @@ describe('Admin words (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY');
+    await dataSource.query(
+      'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
+    );
     animals = await insertTheme('animals');
     food = await insertTheme('food');
   });

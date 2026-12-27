@@ -68,7 +68,9 @@ describe('Themes (e2e)', () => {
       .expect(200);
     token = (body as { accessToken: string }).accessToken;
 
-    await dataSource.query('TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY');
+    await dataSource.query(
+      'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
+    );
     const animals = await insertTheme('animals');
     await addWord(animals, 'en', 'cat');
     await addWord(animals, 'en', 'dog');
