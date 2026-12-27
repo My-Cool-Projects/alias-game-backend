@@ -7,6 +7,7 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  type Relation,
 } from 'typeorm';
 
 import { LOCALES, sqlStringList, type Locale } from '../common/index.js';
@@ -53,7 +54,7 @@ export class Word {
     referencedColumnName: 'id',
     foreignKeyConstraintName: 'wordsThemeFk',
   })
-  theme?: Theme;
+  theme?: Relation<Theme>;
 
   /** The game language. */
   @Column({ name: 'language', type: 'varchar', length: 2 })

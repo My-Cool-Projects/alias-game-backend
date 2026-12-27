@@ -1,4 +1,12 @@
-import { Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryColumn,
+  type Relation,
+} from 'typeorm';
 
 import { User } from '../users/user.entity.js';
 
@@ -29,7 +37,7 @@ export class RefreshTokenFamily {
     referencedColumnName: 'id',
     foreignKeyConstraintName: 'refreshTokenFamiliesUserFk',
   })
-  user?: User;
+  user?: Relation<User>;
 
   /** When the first token was issued (TokenService's clock). */
   @Column({ name: 'createdAt', type: 'timestamptz' })

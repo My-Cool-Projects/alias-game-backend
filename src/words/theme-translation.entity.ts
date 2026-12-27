@@ -1,4 +1,12 @@
-import { Check, Column, Entity, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
+import {
+  Check,
+  Column,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryColumn,
+  type Relation,
+} from 'typeorm';
 
 import { LOCALES, sqlStringList, type Locale } from '../common/index.js';
 import { Theme } from './theme.entity.js';
@@ -30,7 +38,7 @@ export class ThemeTranslation {
     referencedColumnName: 'id',
     foreignKeyConstraintName: 'themeTranslationsThemeFk',
   })
-  theme?: Theme;
+  theme?: Relation<Theme>;
 
   @Column({ name: 'title', type: 'varchar', length: THEME_TITLE_MAX_LENGTH })
   title!: string;
