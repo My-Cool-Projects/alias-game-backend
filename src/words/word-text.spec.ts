@@ -7,6 +7,9 @@ describe('normalizeWordText', () => {
     ['хом\u2019як', "хом'як"],
     ['хом`як', "хом'як"],
     ['Ёж', 'Ёж'],
+    // "е" and "и" with combining marks: the letters "ё" and "й".
+    ['е\u0308ж', 'ёж'],
+    ['чаи\u0306', 'чай'],
   ])('turns %j into %j', (text, expected) => {
     expect(normalizeWordText(text)).toBe(expected);
   });

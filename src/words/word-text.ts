@@ -19,11 +19,12 @@ const WORD_PATTERNS: Record<Locale, RegExp> = {
 };
 
 /**
- * A word as it is stored and compared: trimmed, one space between words, one
- * kind of apostrophe. Case and "е"/"ё" are kept.
+ * A word as it is stored and compared: composed letters (NFC: "е" followed by
+ * a combining diaeresis becomes "ё", the same letter), trimmed, one space
+ * between words, one kind of apostrophe. Case and "е"/"ё" are kept.
  */
 export function normalizeWordText(text: string): string {
-  return text.trim().replaceAll(/\s+/g, ' ').replaceAll(APOSTROPHES, "'");
+  return text.normalize('NFC').trim().replaceAll(/\s+/g, ' ').replaceAll(APOSTROPHES, "'");
 }
 
 /** Whether a normalized word is spelled with the letters of the language. */
