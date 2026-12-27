@@ -1,3 +1,4 @@
+import type { Locale } from '../common/index.js';
 import type { ROOM_STATUSES, ROUND_SECONDS, TEAM_NUMBERS } from './rooms.constants.js';
 
 export type RoomStatus = (typeof ROOM_STATUSES)[number];
@@ -23,4 +24,36 @@ export interface RoomRules {
   streakLength: number;
   /** Points of the streak bonus, given once per round. */
   streakBonus: number;
+}
+
+/** The settings a player chooses when creating a room. */
+export interface NewRoom {
+  language: Locale;
+  themeId: number;
+  roundSeconds: RoundSeconds;
+  targetScore: number;
+}
+
+/** A player of a room as other players see them. */
+export interface RoomPlayerView {
+  userId: string;
+  nickname: string;
+  /** NULL until the player picks a team. */
+  teamNo: TeamNumber | null;
+  joinedAt: Date;
+}
+
+/** A room as its players and those about to join see it. */
+export interface RoomView {
+  code: string;
+  language: Locale;
+  theme: { id: number; code: string; titles: Record<Locale, string> };
+  roundSeconds: RoundSeconds;
+  targetScore: number;
+  rules: RoomRules;
+  status: RoomStatus;
+  hostId: string;
+  createdAt: Date;
+  /** In the order they joined: the first one becomes the host when the host leaves. */
+  players: RoomPlayerView[];
 }

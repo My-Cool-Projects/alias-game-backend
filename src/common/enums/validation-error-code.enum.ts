@@ -50,6 +50,12 @@ export enum ValidationErrorCode {
   INVALID_WORD_CHARACTERS = 'INVALID_WORD_CHARACTERS',
   /** Not one of live, retired, all. */
   INVALID_WORD_STATUS = 'INVALID_WORD_STATUS',
+  /** Not 8 characters of A-Z and 2-9 without 0/O, 1/I/L (case is ignored). */
+  INVALID_ROOM_CODE = 'INVALID_ROOM_CODE',
+  /** Not one of 30, 60, 90. */
+  INVALID_ROUND_SECONDS = 'INVALID_ROUND_SECONDS',
+  /** No active theme with this id has words in the game language (see GET /themes). */
+  THEME_NOT_PLAYABLE = 'THEME_NOT_PLAYABLE',
   /** Not one of en, ru, uk. */
   INVALID_LOCALE = 'INVALID_LOCALE',
   /** The data collection consent checkbox is not checked. */

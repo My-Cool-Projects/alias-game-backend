@@ -22,6 +22,7 @@ const CAN_ANYONE_METADATA = 'authorization:can-anyone';
 const CAN_METADATA = 'authorization:can';
 
 const PASSWORD = 'correct horse battery';
+const ROOM_CODE = 'K7P2QX9M';
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
 type Access = { kind: 'public' } | { kind: 'signedIn'; roles?: UserRole[] } | { kind: 'none' };
@@ -80,8 +81,11 @@ describe('Access matrix (e2e)', () => {
   const hasher = new PasswordHasher({ logN: 10 });
 
   const send = (route: Pick<Route, 'method' | 'path'>, token?: string) => {
-    // Path parameters get a value of the right shape; the guards answer before any lookup.
-    const path = route.path.replaceAll(/\{[^}]+\}/g, '00000000-0000-4000-8000-000000000000');
+    // Path parameters get a value of the right shape; the guards answer before any
+    // lookup. A room code is the code of a room both users are in, so its GET routes answer 200.
+    const path = route.path
+      .replaceAll('{code}', ROOM_CODE)
+      .replaceAll(/\{[^}]+\}/g, '00000000-0000-4000-8000-000000000000');
     const call = request(app.getHttpServer())[route.method](path);
     return token ? call.set('Authorization', `Bearer ${token}`) : call;
   };
@@ -144,6 +148,22 @@ describe('Access matrix (e2e)', () => {
     await dataSource.query('TRUNCATE "users" CASCADE');
     tokens.player = await insertUser('player@example.com', 'Player_1', 'player');
     tokens.admin = await insertUser('admin@example.com', 'Admin_1', 'admin');
+
+    await dataSource.query(
+      'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
+    );
+    await dataSource.query(`INSERT INTO "themes" ("code") VALUES ('animals')`);
+    await dataSource.query(
+      `INSERT INTO "words" ("themeId", "language", "text", "textNorm") VALUES (1, 'en', 'cat', 'cat')`,
+    );
+    await dataSource.query(
+      `INSERT INTO "rooms" ("code", "ownerId", "language", "themeId", "roundSeconds", "rules")
+       SELECT $1, "id", 'en', 1, 60, '{}' FROM "users" WHERE "nickname" = 'Player_1'`,
+      [ROOM_CODE],
+    );
+    await dataSource.query(
+      `INSERT INTO "room_players" ("roomId", "userId") SELECT r."id", u."id" FROM "rooms" r, "users" u`,
+    );
   });
 
   afterAll(async () => {
