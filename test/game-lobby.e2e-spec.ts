@@ -11,7 +11,7 @@ import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp, configureWebSockets } from './../src/app.setup.js';
-import { GAME_NAMESPACE } from './../src/game/game.constants.js';
+import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import type { RoomPresence, RoomState } from './../src/game/game.types.js';
 import { LobbyGateway } from './../src/game/lobby.gateway.js';
 import { cleanUp } from './support/database.js';
@@ -120,7 +120,7 @@ describe('Game lobby (e2e)', () => {
       transports: ['websocket'],
       reconnection: false,
       forceNew: true,
-      auth: { token: player.token },
+      auth: { token: player.token, protocolVersion: PROTOCOL_VERSION },
     });
     sockets.push(socket);
     await waitFor(socket, 'connect');

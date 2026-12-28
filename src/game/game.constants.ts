@@ -40,5 +40,23 @@ export const SERVER_EVENTS = {
   roomKicked: 'room:kicked',
 } as const;
 
-/** `connect_error` of a handshake without a valid access token. */
-export const HANDSHAKE_UNAUTHORIZED = 'UNAUTHORIZED';
+/**
+ * The version of this socket contract, independent of the REST `/v1`: it goes
+ * up when an event changes in a way older clients cannot handle. Clients send
+ * theirs in the handshake (`auth.protocolVersion`).
+ */
+export const PROTOCOL_VERSION = 1;
+/** The oldest protocol this server still serves; older clients must update. */
+export const MIN_PROTOCOL_VERSION = 1;
+/** Characters of `auth.clientVersion` kept for the logs. */
+export const CLIENT_VERSION_MAX_LENGTH = 64;
+
+/** `connect_error` messages (and `data.code`) of a refused handshake. */
+export const HANDSHAKE_ERRORS = {
+  /** No valid access token, or its session or account cannot sign in. */
+  unauthorized: 'UNAUTHORIZED',
+  /** No protocolVersion, or one older than MIN_PROTOCOL_VERSION. */
+  updateRequired: 'UPDATE_REQUIRED',
+  /** A protocolVersion newer than this server's. */
+  unsupportedProtocol: 'UNSUPPORTED_PROTOCOL',
+} as const;

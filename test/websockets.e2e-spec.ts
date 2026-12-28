@@ -11,7 +11,7 @@ import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp, configureWebSockets } from './../src/app.setup.js';
-import { GAME_NAMESPACE } from './../src/game/game.constants.js';
+import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import { GameGateway } from './../src/game/game.gateway.js';
 
 // Redis comes from Testcontainers. Matches CORS_ORIGINS in vitest.config.e2e.ts.
@@ -41,7 +41,7 @@ function connect(url: string, options: Parameters<typeof io>[1] = {}): Socket {
     transports: ['websocket'],
     reconnection: false,
     forceNew: true,
-    auth: { token },
+    auth: { token, protocolVersion: PROTOCOL_VERSION },
     ...options,
   });
 }
