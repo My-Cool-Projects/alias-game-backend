@@ -1,5 +1,5 @@
 import type { SocketSession } from '../auth/auth.types.js';
-import type { RoomPlayerView, RoomView } from '../rooms/rooms.types.js';
+import type { RoomPlayerView, RoomView, TeamNumber } from '../rooms/rooms.types.js';
 import type {
   GAME_STATUSES,
   ROUND_STATUSES,
@@ -50,3 +50,39 @@ export type GameStatus = (typeof GAME_STATUSES)[number];
 export type RoundStatus = (typeof ROUND_STATUSES)[number];
 export type RoundWordResult = (typeof ROUND_WORD_RESULTS)[number];
 export type ScoreReason = (typeof SCORE_REASONS)[number];
+
+/** The events of a round that change its team's score; the streak bonus follows from them. */
+export type RoundEvent = Exclude<ScoreReason, 'streakBonus'>;
+
+/** What scoring needs of a running round and its team. */
+export interface ScoreState {
+  /** The team's score, never below 0. */
+  score: number;
+  /** Words guessed in a row in this round, without a skip or a violation. */
+  streak: number;
+  /** Whether this round already gave the streak bonus (once per round). */
+  streakBonusGiven: boolean;
+}
+
+/** One row of `score_events`: `delta` is the actual change, after keeping the score at 0 or more. */
+export interface ScoreChange {
+  reason: ScoreReason;
+  delta: number;
+}
+
+/** A round's state after an event, and the score changes to record, in order. */
+export interface ScoreOutcome extends ScoreState {
+  changes: ScoreChange[];
+}
+
+/** One value per team, such as the scores or the rounds played. */
+export type TeamValues = Readonly<Record<TeamNumber, number>>;
+
+/** A player who may explain the team's next round, and how many rounds they explained. */
+export interface ExplainerCandidate {
+  userId: string;
+  turns: number;
+}
+
+/** Whether a game ends, and its winner: null is a draw. */
+export type GameEnd = { over: false } | { over: true; winnerTeam: TeamNumber | null };
