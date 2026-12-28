@@ -7,7 +7,10 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 
 import { PROTOCOL_VERSION } from '../../src/game/game.constants.js';
-import { send, startApp, waitFor, type Instance } from './game-socket.js';
+import { send, sleep, startApp, waitFor, type Instance } from './game-socket.js';
+
+/** How long close() waits for the work of the sockets it disconnects. */
+const CLOSE_SETTLE_MS = 300;
 
 const PASSWORD = 'correct horse battery';
 
@@ -143,6 +146,10 @@ export async function startGameRoom(words: string[]): Promise<GameRoomKit> {
       sockets.splice(0).forEach((socket) => socket.disconnect());
     },
     async close() {
+      // A socket that goes starts a presence check, which may pause a game and
+      // broadcast it: let that end before the apps close their Redis clients.
+      sockets.splice(0).forEach((socket) => socket.disconnect());
+      await sleep(CLOSE_SETTLE_MS);
       await first.app.close();
       await second.app.close();
     },
