@@ -86,3 +86,44 @@ export interface ExplainerCandidate {
 
 /** Whether a game ends, and its winner: null is a draw. */
 export type GameEnd = { over: false } | { over: true; winnerTeam: TeamNumber | null };
+
+/** The open round in `game:state`: ready for its explainer, running or paused. */
+export interface GameStateRound {
+  number: number;
+  /** The team whose turn it is: the explainer's. */
+  teamNo: TeamNumber;
+  explainerId: string;
+  status: RoundStatus;
+  /** Null while the round is ready. */
+  startedAt: Date | null;
+  /** The server's deadline; null while ready or paused. */
+  endsAt: Date | null;
+  /** Time left of a paused round. */
+  remainingMs: number | null;
+  skipsUsed: number;
+}
+
+/** `game:state`: the running game of a room as its players see it; never the word. */
+export interface GameState {
+  /** The room's code. */
+  code: string;
+  /** Goes up with every change of the game; keep a snapshot only if it is newer. */
+  version: number;
+  status: GameStatus;
+  /** Null while the game runs, and in a draw. */
+  winnerTeam: TeamNumber | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  teams: { teamNo: TeamNumber; score: number }[];
+  /** Who plays, as at the start; `left` once a player left the game. */
+  players: { userId: string; teamNo: TeamNumber; left: boolean }[];
+  round: GameStateRound | null;
+  /** The server's clock when the snapshot was made, for the client's timer. */
+  serverTime: Date;
+}
+
+/** A game changed: its room gets the new `game:state`. */
+export interface GameChange {
+  /** The room's code. */
+  code: string;
+}

@@ -58,4 +58,6 @@ export const ROOMS_ERROR_CODES = {
   notHost: 'NOT_HOST',
   playerNotFound: 'PLAYER_NOT_FOUND',
   cannotKickSelf: 'CANNOT_KICK_SELF',
+  playerWithoutTeam: 'PLAYER_WITHOUT_TEAM',
+  teamTooSmall: 'TEAM_TOO_SMALL',
 } as const;

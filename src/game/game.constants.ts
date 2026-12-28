@@ -26,6 +26,7 @@ export const CLIENT_EVENTS = {
   roomSettings: 'room:settings',
   roomKick: 'room:kick',
   roomHost: 'room:host',
+  gameStart: 'game:start',
 } as const;
 
 /** Server-to-client events. */
@@ -38,6 +39,8 @@ export const SERVER_EVENTS = {
   roomPresence: 'room:presence',
   /** The host removed the user from the room. */
   roomKicked: 'room:kicked',
+  /** The full snapshot of the room's running game, with its version; never the word. */
+  gameState: 'game:state',
 } as const;
 
 /**
@@ -73,3 +76,13 @@ export const ROUND_STATUSES = ['ready', 'active', 'paused', 'finished', 'aborted
 export const ROUND_WORD_RESULTS = ['pending', 'guessed', 'skipped', 'expired'] as const;
 /** Why a team's score changed. */
 export const SCORE_REASONS = ['guessed', 'skip', 'streakBonus', 'penalty'] as const;
+
+/** Statuses of a game that is still running: one per room. */
+export const RUNNING_GAME_STATUSES = ['active', 'paused'] as const;
+/** Statuses of a round that is still open: one per game. */
+export const OPEN_ROUND_STATUSES = ['ready', 'active', 'paused'] as const;
+
+/** Values of `code` in game error bodies (see game.errors.ts). */
+export const GAME_ERROR_CODES = {
+  noWords: 'NO_WORDS',
+} as const;
