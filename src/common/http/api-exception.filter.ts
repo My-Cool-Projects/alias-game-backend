@@ -1,5 +1,3 @@
-import { STATUS_CODES } from 'node:http';
-
 import {
   Catch,
   HttpException,
@@ -12,20 +10,8 @@ import { BaseExceptionFilter, type HttpAdapterHost } from '@nestjs/core';
 
 import { ErrorCode } from '../enums/error-code.enum.js';
 import type { ErrorResponseBody } from '../types/http.types.js';
+import { codeOfStatus, httpExceptionBody } from './error-body.js';
 import { TooManyRequestsException } from './too-many-requests.exception.js';
-
-/** The code of an error that sets none, by HTTP status. */
-const CODE_BY_STATUS: Partial<Record<number, ErrorCode>> = {
-  [HttpStatus.BAD_REQUEST]: ErrorCode.BAD_REQUEST,
-  [HttpStatus.UNAUTHORIZED]: ErrorCode.UNAUTHORIZED,
-  [HttpStatus.FORBIDDEN]: ErrorCode.FORBIDDEN,
-  [HttpStatus.NOT_FOUND]: ErrorCode.NOT_FOUND,
-  [HttpStatus.CONFLICT]: ErrorCode.CONFLICT,
-  [HttpStatus.PAYLOAD_TOO_LARGE]: ErrorCode.PAYLOAD_TOO_LARGE,
-  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
-  [HttpStatus.TOO_MANY_REQUESTS]: ErrorCode.TOO_MANY_REQUESTS,
-  [HttpStatus.SERVICE_UNAVAILABLE]: ErrorCode.SERVICE_UNAVAILABLE,
-};
 
 const INTERNAL_ERROR_MESSAGE = 'Internal server error';
 
@@ -75,7 +61,11 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
     }
     if (this.isHttpError(exception)) {
       const statusCode = exception.statusCode;
-      return { statusCode, code: codeOf(statusCode), message: this.getHttpErrorMessage(exception) };
+      return {
+        statusCode,
+        code: codeOfStatus(statusCode),
+        message: this.getHttpErrorMessage(exception),
+      };
     }
     this.logUnknown(exception);
     return {
@@ -86,20 +76,10 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
   }
 
   private bodyOfHttpException(exception: HttpException): ErrorResponseBody {
-    const statusCode = exception.getStatus();
-    if (statusCode >= 500) {
+    if (exception.getStatus() >= 500) {
       this.logUnknown(exception);
     }
-    const response = exception.getResponse();
-    const fields: Record<string, unknown> = typeof response === 'object' ? { ...response } : {};
-    const message = typeof response === 'string' ? response : fields.message;
-    const errorCode = exception.errorCode ?? fields.errorCode;
-    return {
-      statusCode,
-      code: typeof errorCode === 'string' ? errorCode.toUpperCase() : codeOf(statusCode),
-      message: typeof message === 'string' ? message : (STATUS_CODES[statusCode] ?? 'Error'),
-      ...(fields.details !== undefined && { details: fields.details }),
-    };
+    return httpExceptionBody(exception);
   }
 
   private logUnknown(exception: unknown): void {
@@ -112,11 +92,4 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
       this.logger.error(`Non-error value thrown: ${typeof exception}`);
     }
   }
-}
-
-function codeOf(statusCode: number): ErrorCode {
-  return (
-    CODE_BY_STATUS[statusCode] ??
-    (statusCode >= 500 ? ErrorCode.INTERNAL_ERROR : ErrorCode.BAD_REQUEST)
-  );
 }

@@ -9,6 +9,7 @@ export * from './enums/error-code.enum.js';
 export * from './enums/validation-error-code.enum.js';
 export * from './http/api-exception.filter.js';
 export * from './http/cookies.js';
+export * from './http/error-body.js';
 export * from './http/openapi.js';
 export * from './http/too-many-requests.exception.js';
 export * from './utils/mask-email.js';

@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
+import type { Subscription } from 'rxjs';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { DataSource } from 'typeorm';
@@ -10,6 +11,9 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { ROOM_CODE_PATTERN } from './../src/rooms/rooms.constants.js';
+import { RoomsService } from './../src/rooms/rooms.service.js';
+import type { RoomChange } from './../src/rooms/rooms.types.js';
+import { cleanUp } from './support/database.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -23,10 +27,12 @@ interface RoomBody {
   code: string;
   hostId: string;
   status: string;
+  version: number;
   players: { userId: string; nickname: string; teamNo: number | null }[];
 }
 
-// REST routes of rooms: create, look up, join, leave, and the user's room.
+// REST routes of rooms: create, look up, join, leave, and the user's room;
+// the team pick, which only the socket calls, through RoomsService.
 // PostgreSQL and Redis come from Testcontainers.
 describe('Rooms (e2e)', () => {
   let app: INestApplication<App>;
@@ -39,6 +45,9 @@ describe('Rooms (e2e)', () => {
   let alice: Player;
   let bob: Player;
   let carol: Player;
+  let rooms: RoomsService;
+  let changes: RoomChange[];
+  let subscription: Subscription;
 
   const insertTheme = async (code: string, isActive = true) => {
     const [{ id }] = (await dataSource.query(
@@ -112,6 +121,23 @@ describe('Rooms (e2e)', () => {
     );
   };
 
+  /** Users who join the room straight in the table, in a team. */
+  const fillTeam = async (code: string, teamNo: number, count: number) => {
+    await dataSource.query(
+      `INSERT INTO "users" ("email", "nickname", "nicknameNorm", "dataConsentAt")
+       SELECT 'team' || $2 || '-' || n || '@example.com', 'Team' || $2 || '_' || n,
+         'team' || $2 || '_' || n, now()
+       FROM generate_series(1, $1) AS n`,
+      [count, String(teamNo)],
+    );
+    await dataSource.query(
+      `INSERT INTO "room_players" ("roomId", "userId", "teamNo")
+       SELECT r."id", u."id", $2 FROM "rooms" r, "users" u
+       WHERE r."code" = $1 AND u."nickname" LIKE 'Team' || $3 || '\\_%'`,
+      [code, teamNo, String(teamNo)],
+    );
+  };
+
   const roomRow = async (code: string) =>
     (
       (await dataSource.query(
@@ -129,6 +155,8 @@ describe('Rooms (e2e)', () => {
     configureApp(app);
     await app.init();
     dataSource = app.get<DataSource>(getDataSourceToken());
+    rooms = app.get(RoomsService);
+    subscription = rooms.changed$.subscribe((change) => changes.push(change));
     passwordHash = await hasher.hash(PASSWORD);
 
     await dataSource.query(
@@ -144,13 +172,15 @@ describe('Rooms (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     alice = await insertPlayer('Alice');
     bob = await insertPlayer('Bob');
     carol = await insertPlayer('Carol');
+    changes = [];
   });
 
   afterAll(async () => {
+    subscription.unsubscribe();
     await app.close();
   });
 
@@ -182,6 +212,7 @@ describe('Rooms (e2e)', () => {
         status: 'lobby',
         hostId: alice.id,
         createdAt: expect.any(String),
+        version: 0,
         players: [
           { userId: alice.id, nickname: 'Alice', teamNo: null, joinedAt: expect.any(String) },
         ],
@@ -296,6 +327,11 @@ describe('Rooms (e2e)', () => {
         expect.objectContaining({ userId: bob.id, nickname: 'Bob', teamNo: null }),
         expect.objectContaining({ userId: carol.id, nickname: 'Carol', teamNo: null }),
       ]);
+      expect((body as RoomBody).version).toBe(2);
+      expect(changes).toEqual([
+        { code, joined: bob.id },
+        { code, joined: carol.id },
+      ]);
     });
 
     it('changes nothing for a player of the room', async () => {
@@ -305,6 +341,8 @@ describe('Rooms (e2e)', () => {
       const { body } = await api(bob).join(code).expect(200);
 
       expect((body as RoomBody).players.map((player) => player.nickname)).toEqual(['Alice', 'Bob']);
+      expect((body as RoomBody).version).toBe(1);
+      expect(changes).toHaveLength(1);
     });
 
     it('answers 409 ALREADY_IN_ROOM to a player of another room', async () => {
@@ -334,6 +372,7 @@ describe('Rooms (e2e)', () => {
       const { body } = await api(bob).join(code).expect(409);
 
       expect(body).toMatchObject({ code: 'ROOM_FULL' });
+      expect(changes).toEqual([]);
     });
 
     it('lets one of two players take the last place', async () => {
@@ -366,8 +405,16 @@ describe('Rooms (e2e)', () => {
       await api(bob).leave(code).expect(204);
 
       const { body } = await api(alice).get(code).expect(200);
-      expect(body).toMatchObject({ hostId: alice.id, players: [{ nickname: 'Alice' }] });
+      expect(body).toMatchObject({
+        hostId: alice.id,
+        version: 2,
+        players: [{ nickname: 'Alice' }],
+      });
       await api(bob).myRoom().expect(204);
+      expect(changes).toEqual([
+        { code, joined: bob.id },
+        { code, left: bob.id },
+      ]);
     });
 
     it('passes the host to the player who joined first', async () => {
@@ -378,7 +425,7 @@ describe('Rooms (e2e)', () => {
       await api(alice).leave(code).expect(204);
 
       const { body } = await api(carol).get(code).expect(200);
-      expect(body).toMatchObject({ hostId: bob.id });
+      expect(body).toMatchObject({ hostId: bob.id, version: 3 });
       expect((body as RoomBody).players.map((player) => player.nickname)).toEqual(['Bob', 'Carol']);
     });
 
@@ -388,6 +435,7 @@ describe('Rooms (e2e)', () => {
       await api(alice).leave(code).expect(204);
 
       expect(await roomRow(code)).toMatchObject({ status: 'closed', closedAt: expect.any(Date) });
+      expect(changes).toEqual([{ code, left: alice.id, closed: true }]);
       await api(alice).get(code).expect(404);
       await api(alice).myRoom().expect(204);
       expect(await createRoom(alice)).not.toBe(code);
@@ -408,6 +456,7 @@ describe('Rooms (e2e)', () => {
       const { body } = await api(bob).leave(code).expect(409);
 
       expect(body).toMatchObject({ code: 'NOT_IN_ROOM' });
+      expect(changes).toEqual([]);
     });
 
     it('answers 404 ROOM_NOT_FOUND for an unknown code', async () => {
@@ -423,6 +472,97 @@ describe('Rooms (e2e)', () => {
       await Promise.all([api(alice).leave(code).expect(204), api(bob).leave(code).expect(204)]);
 
       expect(await roomRow(code)).toMatchObject({ status: 'closed' });
+    });
+  });
+
+  describe('RoomsService.pickTeam', () => {
+    const teamOf = async (userId: string) =>
+      (
+        (await dataSource.query('SELECT "teamNo" FROM "room_players" WHERE "userId" = $1', [
+          userId,
+        ])) as { teamNo: number | null }[]
+      )[0]?.teamNo;
+    const refusal = async (action: Promise<unknown>) =>
+      (await action.then(
+        () => undefined,
+        (error: unknown) => error,
+      )) as { errorCode?: string } | undefined;
+
+    it('puts the player in a team and lets them switch', async () => {
+      const code = await createRoom(alice);
+
+      await rooms.pickTeam(alice.id, code, 2);
+      expect(await teamOf(alice.id)).toBe(2);
+      await rooms.pickTeam(alice.id, code, 1);
+
+      expect(await teamOf(alice.id)).toBe(1);
+      expect(((await api(alice).get(code).expect(200)).body as RoomBody).version).toBe(2);
+      expect(changes).toEqual([{ code }, { code }]);
+    });
+
+    it('changes nothing when the player picks their own team again', async () => {
+      const code = await createRoom(alice);
+      await rooms.pickTeam(alice.id, code, 1);
+
+      await rooms.pickTeam(alice.id, code, 1);
+
+      expect(((await api(alice).get(code).expect(200)).body as RoomBody).version).toBe(1);
+      expect(changes).toHaveLength(1);
+    });
+
+    it('lets a seventh player not in: TEAM_FULL; the other team still has room', async () => {
+      const code = await createRoom(alice);
+      await fillTeam(code, 1, 6);
+
+      expect(await refusal(rooms.pickTeam(alice.id, code, 1))).toMatchObject({
+        errorCode: 'TEAM_FULL',
+      });
+      await rooms.pickTeam(alice.id, code, 2);
+
+      expect(await teamOf(alice.id)).toBe(2);
+    });
+
+    it('gives the last place of a team to one of two players', async () => {
+      const code = await createRoom(alice);
+      await api(bob).join(code).expect(200);
+      await fillTeam(code, 1, 5);
+
+      const results = await Promise.allSettled([
+        rooms.pickTeam(alice.id, code, 1),
+        rooms.pickTeam(bob.id, code, 1),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(
+        await dataSource.query('SELECT 1 FROM "room_players" WHERE "teamNo" = 1'),
+      ).toHaveLength(6);
+    });
+
+    it('refuses while a game is running: ROOM_IN_GAME', async () => {
+      const code = await createRoom(alice);
+      await dataSource.query(`UPDATE "rooms" SET "status" = 'playing' WHERE "code" = $1`, [code]);
+
+      expect(await refusal(rooms.pickTeam(alice.id, code, 1))).toMatchObject({
+        errorCode: 'ROOM_IN_GAME',
+      });
+      expect(await teamOf(alice.id)).toBeNull();
+    });
+
+    it('refuses a user who is not a player of the room: NOT_IN_ROOM', async () => {
+      const code = await createRoom(alice);
+
+      expect(await refusal(rooms.pickTeam(bob.id, code, 1))).toMatchObject({
+        errorCode: 'NOT_IN_ROOM',
+      });
+    });
+
+    it('refuses a closed room: ROOM_NOT_FOUND', async () => {
+      const code = await createRoom(alice);
+      await api(alice).leave(code).expect(204);
+
+      expect(await refusal(rooms.pickTeam(alice.id, code, 1))).toMatchObject({
+        errorCode: 'ROOM_NOT_FOUND',
+      });
     });
   });
 });

@@ -105,6 +105,7 @@ describe('Rooms schema (e2e)', () => {
       targetScore: 30,
       rules: RULES,
       closedAt: null,
+      version: 0,
       createdAt: expect.any(Date),
     });
   });
@@ -131,6 +132,7 @@ describe('Rooms schema (e2e)', () => {
     ['another status', { status: 'paused' }, 'roomsStatusCheck'],
     ['a closed room without closedAt', { status: 'closed' }, 'roomsClosedAtCheck'],
     ['an open room with closedAt', { closedAt: new Date() }, 'roomsClosedAtCheck'],
+    ['a negative version', { version: -1 }, 'roomsVersionCheck'],
   ])('refuses %s', async (_, values, constraint) => {
     expect(await violation(insertRoom(values))).toBe(constraint);
   });

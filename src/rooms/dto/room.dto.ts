@@ -92,6 +92,13 @@ export class RoomDto {
 
   createdAt!: Date;
 
+  /**
+   * Goes up with every change of the players, their teams or the host; the
+   * same number as in the socket's `room:state`.
+   */
+  @ApiProperty({ type: 'integer', minimum: 0, example: 3 })
+  version!: number;
+
   /** In the order they joined: when the host leaves, the first one becomes the host. */
   players!: RoomPlayerDto[];
 
@@ -106,6 +113,7 @@ export class RoomDto {
       status: room.status,
       hostId: room.hostId,
       createdAt: room.createdAt,
+      version: room.version,
       players: room.players.map((player) => ({ ...player })),
     };
   }

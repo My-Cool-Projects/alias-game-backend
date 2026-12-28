@@ -7,7 +7,7 @@ import type { Locale } from '../common/index.js';
 import { Word } from '../words/word.entity.js';
 import { RoomPlayer } from './room-player.entity.js';
 import { Room } from './room.entity.js';
-import type { NewRoom, RoomRules, RoomStatus } from './rooms.types.js';
+import type { NewRoom, RoomRules, RoomStatus, TeamNumber } from './rooms.types.js';
 
 /** What a join or a leave needs of the room it locks. */
 export interface LockedRoom {
@@ -46,6 +46,7 @@ export class RoomsRepository {
         targetScore: true,
         rules: true,
         status: true,
+        version: true,
         createdAt: true,
         theme: { id: true, code: true, translations: { themeId: true, locale: true, title: true } },
         players: {
@@ -64,6 +65,16 @@ export class RoomsRepository {
   async findRoomIdOfUser(userId: string): Promise<string | null> {
     const player = await this.players.findOne({ select: { roomId: true }, where: { userId } });
     return player?.roomId ?? null;
+  }
+
+  /** The code of the room the user is in, or null; a room with players is open. */
+  async findRoomCodeOfUser(userId: string): Promise<string | null> {
+    const player = await this.players.findOne({
+      select: { roomId: true, userId: true, room: { id: true, code: true } },
+      where: { userId },
+      relations: { room: true },
+    });
+    return player?.room?.code ?? null;
   }
 
   /**
@@ -101,8 +112,32 @@ export class RoomsRepository {
     return await manager.getRepository(RoomPlayer).exists({ where: { roomId, userId } });
   }
 
+  /** The player of the room, with their team; null when the user is not in it. */
+  async findPlayer(
+    manager: EntityManager,
+    roomId: string,
+    userId: string,
+  ): Promise<{ teamNo: TeamNumber | null } | null> {
+    return await manager
+      .getRepository(RoomPlayer)
+      .findOne({ select: { teamNo: true }, where: { roomId, userId } });
+  }
+
   async countPlayers(manager: EntityManager, roomId: string): Promise<number> {
     return await manager.getRepository(RoomPlayer).count({ where: { roomId } });
+  }
+
+  async countTeam(manager: EntityManager, roomId: string, teamNo: TeamNumber): Promise<number> {
+    return await manager.getRepository(RoomPlayer).count({ where: { roomId, teamNo } });
+  }
+
+  async setTeam(
+    manager: EntityManager,
+    roomId: string,
+    userId: string,
+    teamNo: TeamNumber,
+  ): Promise<void> {
+    await manager.getRepository(RoomPlayer).update({ roomId, userId }, { teamNo });
   }
 
   /** A user in another room fails with a unique violation (roomPlayersUserUq). */
@@ -128,6 +163,11 @@ export class RoomsRepository {
 
   async setOwner(manager: EntityManager, roomId: string, ownerId: string): Promise<void> {
     await manager.getRepository(Room).update({ id: roomId }, { ownerId });
+  }
+
+  /** Marks a change players see; in the transaction of the change. */
+  async bumpVersion(manager: EntityManager, roomId: string): Promise<void> {
+    await manager.getRepository(Room).increment({ id: roomId }, 'version', 1);
   }
 
   /** Closes the room at the database's time; its code stays taken. */

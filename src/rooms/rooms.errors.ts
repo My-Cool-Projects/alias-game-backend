@@ -1,6 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 
-import { ROOM_MAX_PLAYERS, ROOMS_ERROR_CODES } from './rooms.constants.js';
+import { ROOM_MAX_PLAYERS, ROOMS_ERROR_CODES, TEAM_MAX_PLAYERS } from './rooms.constants.js';
 
 // The message is English text for developers; the frontend shows `code`.
 
@@ -26,3 +26,9 @@ export const roomFull = () =>
 /** The user is not a player of this room. */
 export const notInRoom = () =>
   new ConflictException('You are not in this room', { errorCode: ROOMS_ERROR_CODES.notInRoom });
+
+/** The team the player picked has the most players a team can have. */
+export const teamFull = () =>
+  new ConflictException(`The team has ${TEAM_MAX_PLAYERS} players`, {
+    errorCode: ROOMS_ERROR_CODES.teamFull,
+  });

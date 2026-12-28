@@ -1,0 +1,203 @@
+import { Can } from '@nestjs/authorization';
+import { Logger, UnauthorizedException, UseFilters, type OnModuleDestroy } from '@nestjs/common';
+import {
+  ConnectedSocket,
+  MessageBody,
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
+  type OnGatewayConnection,
+  type OnGatewayInit,
+} from '@nestjs/websockets';
+
+import type { Subscription } from 'rxjs';
+import type { Namespace, Socket } from 'socket.io';
+
+import { RoomCodeParamDto } from '../rooms/dto/room-code-param.dto.js';
+import { notInRoom } from '../rooms/rooms.errors.js';
+import { RoomsService } from '../rooms/rooms.service.js';
+import type { RoomChange, RoomView } from '../rooms/rooms.types.js';
+import { PickTeamDto } from './dto/pick-team.dto.js';
+import { GameAckFilter } from './game-ack.filter.js';
+import {
+  CLIENT_EVENTS,
+  GAME_NAMESPACE,
+  roomChannel,
+  roomCodeOf,
+  SERVER_EVENTS,
+  userRoom,
+} from './game.constants.js';
+import type { GameAck, GameSocketData, RoomPresence, RoomState } from './game.types.js';
+
+const OK: GameAck = { ok: true };
+
+/**
+ * The lobby on the game channel: players join and leave rooms, pick teams and
+ * get the room's snapshot (`room:state`) and who is connected
+ * (`room:presence`). The rules are RoomsService's; this gateway passes on
+ * every change it reports, the REST ones included, to the sockets of the
+ * room on every instance (Redis adapter).
+ *
+ * A socket follows its user: it is in the channel of the user's room
+ * (`room:{code}`) from its connection, and joins or leaves it with the user.
+ */
+@WebSocketGateway({ namespace: GAME_NAMESPACE })
+@UseFilters(GameAckFilter)
+export class LobbyGateway
+  implements OnGatewayInit<Namespace>, OnGatewayConnection<Socket>, OnModuleDestroy
+{
+  private readonly logger = new Logger(LobbyGateway.name);
+  private changes: Subscription | undefined;
+
+  @WebSocketServer()
+  server!: Namespace;
+
+  constructor(private readonly rooms: RoomsService) {}
+
+  afterInit(): void {
+    this.changes = this.rooms.changed$.subscribe((change) => void this.passOn(change));
+  }
+
+  onModuleDestroy(): void {
+    this.changes?.unsubscribe();
+  }
+
+  /** Puts the socket in its user's room channel and tells the room the player is online. */
+  async handleConnection(socket: Socket): Promise<void> {
+    const userId = userIdOf(socket);
+    if (!userId) return;
+    // Before any await: the socket may go while the room is looked up.
+    socket.on('disconnecting', () => {
+      const code = roomCodeOf(socket.rooms);
+      if (code) void this.announceOffline(userId, socket.id, code);
+    });
+    try {
+      const code = await this.rooms.findCodeOfUser(userId);
+      if (!code || !socket.connected) return;
+      const channel = roomChannel(code);
+      await socket.join(channel);
+      // A leave committed between the lookup and the join missed this socket:
+      // look again, as the handshake does for the session.
+      if ((await this.rooms.findCodeOfUser(userId)) !== code) {
+        await socket.leave(channel);
+        return;
+      }
+      socket.to(channel).emit(SERVER_EVENTS.roomPresence, {
+        userId,
+        online: true,
+      } satisfies RoomPresence);
+    } catch (error) {
+      this.logger.error(`Could not put a socket of user ${userId} in its room`, error);
+    }
+  }
+
+  /** Adds the player to the room's lobby; the room then gets its snapshot. */
+  @Can.Anyone()
+  @SubscribeMessage(CLIENT_EVENTS.roomJoin)
+  async join(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() { code }: RoomCodeParamDto,
+  ): Promise<GameAck> {
+    await this.rooms.join(requireUserId(socket), code);
+    return OK;
+  }
+
+  /** Takes the player out of the room; the others get its snapshot. */
+  @Can.Anyone()
+  @SubscribeMessage(CLIENT_EVENTS.roomLeave)
+  async leave(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() { code }: RoomCodeParamDto,
+  ): Promise<GameAck> {
+    await this.rooms.leave(requireUserId(socket), code);
+    return OK;
+  }
+
+  /** Puts the player in a team of the room's lobby; the room then gets its snapshot. */
+  @Can.Anyone()
+  @SubscribeMessage(CLIENT_EVENTS.teamJoin)
+  async pickTeam(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() { code, teamNo }: PickTeamDto,
+  ): Promise<GameAck> {
+    await this.rooms.pickTeam(requireUserId(socket), code, teamNo);
+    return OK;
+  }
+
+  /** Sends this socket the snapshot of the user's room, e.g. after a reconnect. */
+  @Can.Anyone()
+  @SubscribeMessage(CLIENT_EVENTS.roomSync)
+  async sync(@ConnectedSocket() socket: Socket): Promise<GameAck> {
+    const room = await this.rooms.findOfUser(requireUserId(socket));
+    if (!room) throw notInRoom();
+    // Also when the user joined while this socket was connecting.
+    await socket.join(roomChannel(room.code));
+    socket.emit(SERVER_EVENTS.roomState, await this.stateOf(room));
+    return OK;
+  }
+
+  /**
+   * The sockets of who joined or left follow them; the room, unless it closed,
+   * gets its new snapshot.
+   *
+   * The Redis adapter makes sockets join or leave a room on a later turn, on
+   * every instance this one included, and broadcasts on another Redis
+   * channel: the snapshot may go out first. So it goes to the user room of
+   * who joined as well, and not to that of who left.
+   */
+  private async passOn({ code, joined, left, closed }: RoomChange): Promise<void> {
+    const channel = roomChannel(code);
+    if (joined) this.server.in(userRoom(joined)).socketsJoin(channel);
+    if (left) this.server.in(userRoom(left)).socketsLeave(channel);
+    if (closed) return;
+    try {
+      const room = await this.rooms.get(code);
+      let to = this.server.to(joined ? [channel, userRoom(joined)] : channel);
+      if (left) to = to.except(userRoom(left));
+      to.emit(SERVER_EVENTS.roomState, await this.stateOf(room));
+    } catch (error) {
+      // Closed meanwhile: its last player is gone, nobody waits for a snapshot.
+      this.logger.debug(`No snapshot of room ${code} sent: ${String(error)}`);
+    }
+  }
+
+  /**
+   * The room with who of its players has a socket connected, on any instance:
+   * by their user rooms, which a socket is in from its handshake.
+   */
+  private async stateOf(room: RoomView): Promise<RoomState> {
+    const sockets = await this.server
+      .in(room.players.map((player) => userRoom(player.userId)))
+      .fetchSockets();
+    const online = new Set(sockets.map(userIdOf));
+    return {
+      ...room,
+      players: room.players.map((player) => ({ ...player, online: online.has(player.userId) })),
+    };
+  }
+
+  /** Tells the room the player is offline when their last socket went. */
+  private async announceOffline(userId: string, socketId: string, code: string): Promise<void> {
+    try {
+      const sockets = await this.server.in(userRoom(userId)).fetchSockets();
+      if (sockets.some((socket) => socket.id !== socketId)) return;
+      this.server.to(roomChannel(code)).emit(SERVER_EVENTS.roomPresence, {
+        userId,
+        online: false,
+      } satisfies RoomPresence);
+    } catch (error) {
+      this.logger.error(`Could not tell room ${code} that user ${userId} is offline`, error);
+    }
+  }
+}
+
+function userIdOf(socket: { data: unknown }): string | undefined {
+  return (socket.data as GameSocketData).session?.userId;
+}
+
+/** The handshake set the session; a socket without one never gets this far. */
+function requireUserId(socket: Socket): string {
+  const userId = userIdOf(socket);
+  if (!userId) throw new UnauthorizedException();
+  return userId;
+}

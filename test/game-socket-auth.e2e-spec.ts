@@ -2,7 +2,7 @@ import { AddressInfo } from 'node:net';
 
 import { CurrentUser, JwtSigner, PasswordHasher } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, UseFilters } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
@@ -15,14 +15,16 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp, configureWebSockets } from './../src/app.setup.js';
 import { ActiveSessionService } from './../src/auth/active-session.service.js';
+import { GameAckFilter } from './../src/game/game-ack.filter.js';
 import { GAME_NAMESPACE } from './../src/game/game.constants.js';
 import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import type { User } from './../src/users/user.entity.js';
 
 const PASSWORD = 'correct horse battery';
 
-/** An event that only answers who sent it: the gateway has no events of its own yet. */
+/** An event that only answers who sent it, refused like the game's own events. */
 @WebSocketGateway({ namespace: GAME_NAMESPACE })
+@UseFilters(GameAckFilter)
 class ProbeGateway {
   @Can.Anyone()
   @SubscribeMessage('probe:whoami')
@@ -192,9 +194,16 @@ describe('Game socket authentication (e2e)', () => {
       // Straight in Redis: no revocation is published.
       await first.app.get<Redis>(REDIS_CLIENT).del(`session:user:${userId}`);
 
-      expect(await whoami(socket)).toEqual({
-        exception: expect.objectContaining({ statusCode: 401, errorCode: 'SESSION_ENDED' }),
-      });
+      expect(await whoami(socket)).toEqual({ ok: false, code: 'SESSION_ENDED' });
+    });
+
+    it('are refused with MISSING_CREDENTIALS once the account is blocked, as over REST', async () => {
+      const socket = connect(await login());
+      expect(await outcome(socket)).toBe('connected');
+
+      await dataSource.query('UPDATE "users" SET "blockedAt" = now()');
+
+      expect(await whoami(socket)).toEqual({ ok: false, code: 'MISSING_CREDENTIALS' });
     });
   });
 

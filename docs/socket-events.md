@@ -38,26 +38,103 @@ against that session, not against the token: the access token expires after
 15 minutes, the socket stays open.
 
 When the session ends, the server closes its sockets on every instance (see
-`session:revoked`). An event that arrives meanwhile is refused (see Errors).
+`session:revoked`). An event that arrives meanwhile is refused (see Acknowledgements and errors).
 
-## Errors
+## Acknowledgements and errors
 
-An event refused because its session ended gets an `exception` event, as
-Socket.IO gateways in NestJS send it:
+Every client-to-server event is answered in its acknowledgement (the last
+argument of `socket.emit`):
 
-```json
+```ts
+type GameAck = { ok: true } | { ok: false; code: string; details?: unknown };
+
+socket.emit('team:join', { code: 'K7P2QX9M', teamNo: 1 }, (ack: GameAck) => {
+  if (!ack.ok) showError(ack.code);
+});
+```
+
+`code` is the one REST answers for the same refusal (see the OpenAPI
+document), so the frontend translates both the same way. `details` comes
+with `VALIDATION_FAILED`: `[{ field, code }]`, as in REST. Codes every event
+can get:
+
+| `code`                              | Meaning                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `VALIDATION_FAILED`                 | The payload breaks the event's rules; an unknown field is `PROPERTY_NOT_ALLOWED`.               |
+| `SESSION_ENDED`, `SESSION_REPLACED` | The socket's session ended; `session:revoked` and a disconnect follow.                          |
+| `MISSING_CREDENTIALS`               | The account can no longer sign in (blocked or deleted): close the socket and sign the user out. |
+| `INTERNAL_ERROR`                    | The server failed; nothing of the error is sent. The client may retry.                          |
+
+An event sent without an acknowledgement gets its refusal as an `exception`
+event with the same body; an accepted one gets nothing.
+
+## Server to client
+
+### `room:state`
+
+The room's lobby as its players see it. A player's sockets get it when the
+lobby changes (a player joins or leaves, picks a team, the host changes),
+whether the change came over the socket or REST, and on `room:sync`.
+
+```ts
 {
-  "status": "error",
-  "statusCode": 401,
-  "errorCode": "SESSION_ENDED",
-  "message": "The session has ended"
+  code: string; // 'K7P2QX9M'
+  language: 'en' | 'ru' | 'uk';
+  theme: {
+    id: number;
+    code: string;
+    titles: {
+      en: string;
+      ru: string;
+      uk: string;
+    }
+  }
+  roundSeconds: 30 | 60 | 90;
+  targetScore: number;
+  rules: {
+    schemaVersion: 1;
+    guessPoints: number;
+    skipPenalty: number;
+    violationPenalty: number;
+    skipLimit: number;
+    streakLength: number;
+    streakBonus: number;
+  }
+  status: 'lobby' | 'playing';
+  hostId: string;
+  createdAt: string; // ISO 8601
+  version: number;
+  players: {
+    // in the order they joined; the first becomes host when the host leaves
+    userId: string;
+    nickname: string;
+    teamNo: 1 | 2 | null; // null until the player picks a team
+    joinedAt: string;
+    online: boolean; // has a socket connected
+  }
+  [];
 }
 ```
 
-`errorCode` is `SESSION_ENDED` or `SESSION_REPLACED`. Acknowledgements of the
-form `{ ok: true }` / `{ ok: false, code }` come with the lobby events.
+The same fields as `GET /api/v1/rooms/{code}`, plus `online`. `version` goes
+up by one with every lobby change and is the same number REST answers.
+Snapshots can arrive out of order (several server instances): **keep a
+snapshot only if its `version` is higher than the one held**, and send
+`room:sync` when unsure (after a reconnect). Presence changes do not change
+`version` (see `room:presence`).
 
-## Server to client
+### `room:presence`
+
+A player of the room came online (their first socket connected) or went
+offline (their last socket closed). No `version`: set the player's `online`
+flag, then a later `room:state` replaces it.
+
+```ts
+{
+  userId: string;
+  online: boolean;
+}
+```
 
 ### `session:revoked`
 
@@ -78,4 +155,78 @@ by itself).
 
 ## Client to server
 
-No events yet: the lobby events come next.
+Who may send them: any signed-in user; the server checks the room and its
+players itself. A socket is in its user's room from its connection: it gets
+that room's `room:state` and `room:presence` without asking, and follows the
+user into and out of rooms, also those joined or left over REST.
+
+### `room:join`
+
+Joins the room's lobby; the same as `POST /api/v1/rooms/{code}/join`. Sent
+again by a player of the room, it changes nothing.
+
+```ts
+{
+  code: string;
+} // case is ignored
+```
+
+On success the room, the new player's sockets included, gets `room:state`.
+
+| `code`            | When                                                          |
+| ----------------- | ------------------------------------------------------------- |
+| `ROOM_NOT_FOUND`  | No open room has this code.                                   |
+| `ALREADY_IN_ROOM` | The user is in another room: leave it first.                  |
+| `ROOM_IN_GAME`    | A game is running; its own players come back by reconnecting. |
+| `ROOM_FULL`       | The room has 12 players.                                      |
+
+### `room:leave`
+
+Leaves the room; the same as `POST /api/v1/rooms/{code}/leave`. The host
+passes to the player who joined first; the room closes when its last player
+leaves.
+
+```ts
+{
+  code: string;
+}
+```
+
+The other players get `room:state`; the one who left gets none.
+
+| `code`           | When                                   |
+| ---------------- | -------------------------------------- |
+| `ROOM_NOT_FOUND` | No open room has this code.            |
+| `NOT_IN_ROOM`    | The user is not a player of this room. |
+
+### `team:join`
+
+Puts the player in a team, in the lobby only. Players switch teams by
+sending it again; their own team again changes nothing. A team holds 6
+players; teams may differ in size.
+
+```ts
+{
+  code: string;
+  teamNo: 1 | 2;
+}
+```
+
+On a change the room gets `room:state`.
+
+| `code`              | When                                                      |
+| ------------------- | --------------------------------------------------------- |
+| `ROOM_NOT_FOUND`    | No open room has this code.                               |
+| `NOT_IN_ROOM`       | The user is not a player of this room.                    |
+| `ROOM_IN_GAME`      | A game is running: teams are fixed.                       |
+| `TEAM_FULL`         | The team has 6 players.                                   |
+| `VALIDATION_FAILED` | `teamNo` is not 1 or 2: `details` code `INVALID_TEAM_NO`. |
+
+### `room:sync`
+
+Asks for the snapshot of the user's room, e.g. after a reconnect. No payload.
+The socket gets `room:state` before the acknowledgement.
+
+| `code`        | When                    |
+| ------------- | ----------------------- |
+| `NOT_IN_ROOM` | The user is in no room. |
