@@ -1,6 +1,7 @@
 import { PasswordHasher } from '@nestjs/authentication';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
+import type { Job, Queue } from 'bullmq';
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -9,6 +10,22 @@ import { PROTOCOL_VERSION } from '../../src/game/game.constants.js';
 import { send, startApp, waitFor, type Instance } from './game-socket.js';
 
 const PASSWORD = 'correct horse battery';
+
+/**
+ * The newest timer job of a round or game (`round-end`, `explainer-away` or
+ * `game-pause`): its id carries its deadline, which a test may have moved.
+ */
+export async function timerJob(
+  queue: Queue,
+  name: string,
+  ownerId: string,
+): Promise<Job | undefined> {
+  const prefix = `${name}-${ownerId}-`;
+  const jobs = await queue.getJobs(['delayed', 'waiting', 'active', 'completed', 'failed']);
+  return jobs
+    .filter((job) => job.id?.startsWith(prefix))
+    .sort((a, b) => b.timestamp - a.timestamp)[0];
+}
 
 /** A signed-in, activated player. */
 export interface Player {

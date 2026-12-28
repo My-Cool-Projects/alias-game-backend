@@ -170,8 +170,37 @@ export class RoomsRepository {
   }
 
   /** A user in another room fails with a unique violation (roomPlayersUserUq). */
-  async insertPlayer(manager: EntityManager, roomId: string, userId: string): Promise<void> {
-    await manager.getRepository(RoomPlayer).insert({ roomId, userId });
+  async insertPlayer(
+    manager: EntityManager,
+    roomId: string,
+    userId: string,
+    teamNo: TeamNumber | null = null,
+  ): Promise<void> {
+    await manager.getRepository(RoomPlayer).insert({ roomId, userId, teamNo });
+  }
+
+  /** The user's team in the room's running game; null when they do not play it. */
+  async findRunningGameTeam(
+    manager: EntityManager,
+    roomId: string,
+    userId: string,
+  ): Promise<TeamNumber | null> {
+    // Raw: the game module builds on this one, not the other way round.
+    const rows = (await manager.query(
+      `SELECT p."teamNo" FROM "game_players" p
+       JOIN "games" g ON g."id" = p."gameId"
+       WHERE g."roomId" = $1 AND g."status" IN ('active', 'paused') AND p."userId" = $2`,
+      [roomId, userId],
+    )) as { teamNo: TeamNumber }[];
+    return rows[0]?.teamNo ?? null;
+  }
+
+  /** The room's game ended: back to its lobby, unless it closed meanwhile; false then. */
+  async endPlaying(manager: EntityManager, roomId: string): Promise<boolean> {
+    const { affected } = await manager
+      .getRepository(Room)
+      .update({ id: roomId, status: 'playing' }, { status: 'lobby' });
+    return affected === 1;
   }
 
   /** False when the user is not in the room. */

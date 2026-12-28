@@ -4,7 +4,7 @@ import type { Queue } from 'bullmq';
 import type { Socket } from 'socket.io-client';
 import { DataSource } from 'typeorm';
 
-import { ROUND_TIMERS_QUEUE, roundEndJobId } from './../src/game/game.constants.js';
+import { ROUND_END_JOB, ROUND_TIMERS_QUEUE } from './../src/game/game.constants.js';
 import { GameService } from './../src/game/game.service.js';
 import type {
   GameState,
@@ -14,7 +14,7 @@ import type {
 } from './../src/game/game.types.js';
 import { GamePoolService } from './../src/words/game-pool.service.js';
 import { cleanUp } from './support/database.js';
-import { startGameRoom, type GameRoomKit, type Player } from './support/game-room.js';
+import { startGameRoom, timerJob, type GameRoomKit, type Player } from './support/game-room.js';
 import { eventually, send, sleep, waitFor } from './support/game-socket.js';
 
 const WORDS = ['Cat', 'Dog', 'Owl'];
@@ -82,7 +82,7 @@ describe('Game rounds (e2e)', () => {
       `UPDATE "rounds" SET "endsAt" = now() - interval '1 second' WHERE "id" = $1`,
       [id],
     );
-    await (await queue.getJob(roundEndJobId(id)))!.promote();
+    await (await timerJob(queue, ROUND_END_JOB, id))!.promote();
   };
 
   const explainerSocket = (game: Started, state: GameState) =>
@@ -162,7 +162,7 @@ describe('Game rounds (e2e)', () => {
       expect(JSON.stringify([state, roundStarted])).not.toContain(word.text);
 
       expect(await kit.first.app.get(GamePoolService).size(game.roomId)).toBe(WORDS.length - 1);
-      const timer = (await queue.getJob(roundEndJobId((await roundRow(1))!.id as string)))!;
+      const timer = (await timerJob(queue, ROUND_END_JOB, (await roundRow(1))!.id as string))!;
       expect(await timer.getState()).toBe('delayed');
       expect(timer.delay).toBeGreaterThan(55_000);
       expect(timer.delay).toBeLessThanOrEqual(60_000);
@@ -252,6 +252,7 @@ describe('Game rounds (e2e)', () => {
         expect(summary).toEqual({
           code: game.code,
           number: 1,
+          reason: 'timeUp',
           teamNo: first.teamNo,
           explainerId: first.explainerId,
           words: [{ text: word.text, result: 'expired' }],
@@ -267,6 +268,7 @@ describe('Game rounds (e2e)', () => {
         startedAt: null,
         endsAt: null,
         remainingMs: null,
+        explainerAwayUntil: null,
         skipsUsed: 0,
       });
       expect(state.players).toContainEqual({
@@ -290,7 +292,7 @@ describe('Game rounds (e2e)', () => {
       const game = await startGame();
       await send(explainerSocket(game, game.state), 'round:start', { code: game.code });
       const { id } = (await roundRow(1)) as { id: string };
-      const job = (await queue.getJob(roundEndJobId(id)))!;
+      const job = (await timerJob(queue, ROUND_END_JOB, id))!;
 
       await job.promote();
 

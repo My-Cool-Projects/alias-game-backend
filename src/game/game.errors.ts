@@ -50,3 +50,7 @@ export const skipLimit = () =>
   new ConflictException('No skip is left in this round', {
     errorCode: GAME_ERROR_CODES.skipLimit,
   });
+
+/** The game waits for a team to have two connected players again. */
+export const gamePaused = () =>
+  new ConflictException('The game is paused', { errorCode: GAME_ERROR_CODES.gamePaused });

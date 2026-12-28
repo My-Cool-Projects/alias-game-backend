@@ -105,7 +105,8 @@ export class RoomsController {
     type: ErrorResponseDto,
     description:
       'code ALREADY_IN_ROOM: the user is in another room. code ROOM_IN_GAME: a game is ' +
-      `running. code ROOM_FULL: the room has ${ROOM_MAX_PLAYERS} players.`,
+      'running that the user does not play (a player who left it may join again). ' +
+      `code ROOM_FULL: the room has ${ROOM_MAX_PLAYERS} players.`,
   })
   async join(@CurrentUser() user: User, @Param() params: RoomCodeParamDto): Promise<RoomDto> {
     return RoomDto.of(await this.rooms.join(user.id, params.code));

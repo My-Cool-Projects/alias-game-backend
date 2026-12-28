@@ -19,6 +19,7 @@ import { GameAckFilter } from './../src/game/game-ack.filter.js';
 import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import type { User } from './../src/users/user.entity.js';
+import { cleanUp } from './support/database.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -117,7 +118,7 @@ describe('Game socket authentication (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     const [{ id }] = (await dataSource.query(
       `INSERT INTO "users" ("email", "nickname", "nicknameNorm", "role", "dataConsentAt",
          "passwordHash", "activatedAt")

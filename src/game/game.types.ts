@@ -100,6 +100,8 @@ export interface GameStateRound {
   endsAt: Date | null;
   /** Time left of a paused round. */
   remainingMs: number | null;
+  /** The explainer has no socket: the round is aborted at this time unless they come back. */
+  explainerAwayUntil: Date | null;
   skipsUsed: number;
 }
 
@@ -110,6 +112,8 @@ export interface GameState {
   /** Goes up with every change of the game; keep a snapshot only if it is newer. */
   version: number;
   status: GameStatus;
+  /** A paused game ends without a winner at this time, unless both teams have two connected players again. */
+  pausedUntil: Date | null;
   /** Null while the game runs, and in a draw. */
   winnerTeam: TeamNumber | null;
   startedAt: Date;
@@ -142,10 +146,12 @@ export interface WordAssigned {
   text: string;
 }
 
-/** `round:ended`: the summary of a round whose time ran out. */
+/** `round:ended`: the summary of a round whose time ran out, or that was cut short. */
 export interface RoundEnded {
   code: string;
   number: number;
+  /** timeUp: at its deadline; explainerGone: its explainer left, or did not come back in time. */
+  reason: RoundEndReason;
   teamNo: TeamNumber;
   explainerId: string;
   /** The words shown, in order, with what became of each. */
@@ -175,10 +181,16 @@ export interface ScoreUpdated {
   teams: { teamNo: TeamNumber; score: number }[];
 }
 
-/** `game:ended`: by score after a full circle, or at once when the words ran out. */
+/** Why a round ended. */
+export type RoundEndReason = 'timeUp' | 'explainerGone';
+
+/**
+ * `game:ended`: by score after a full circle, at once when the words ran out,
+ * or without a winner when a pause ran out (abandoned).
+ */
 export interface GameEnded {
   code: string;
-  reason: 'score' | 'noWords';
+  reason: 'score' | 'noWords' | 'abandoned';
   /** Null in a draw. */
   winnerTeam: TeamNumber | null;
   teams: { teamNo: TeamNumber; score: number }[];
@@ -196,9 +208,19 @@ export interface GameChange {
   word?: { userId: string; assigned: WordAssigned };
   roundEnded?: RoundEnded;
   gameEnded?: GameEnded;
+  /**
+   * A round was created whose explainer may have no socket: the game channel
+   * checks who is connected.
+   */
+  checkPresence?: true;
 }
 
-/** The data of a round-end job. */
+/** The data of a round-end or explainer-away job. */
 export interface RoundEndJob {
   roundId: string;
+}
+
+/** The data of a game-pause job. */
+export interface GamePauseJob {
+  gameId: string;
 }
