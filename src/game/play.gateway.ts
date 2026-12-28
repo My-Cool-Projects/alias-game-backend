@@ -47,7 +47,7 @@ const MAX_PRESENCE_CHECKS = 5;
 
 /**
  * The game on the game channel: the host starts it, the explainer starts
- * their round and skips words, guessers answer, and the room's sockets get
+ * their round and skips words, players write in the chat, and the room's sockets get
  * the game's snapshot (`game:state`) after every change, with the events of
  * the change, on every instance (Redis adapter). The word goes to the
  * explainer's sockets only. The rules are GameService's.
@@ -169,23 +169,33 @@ export class PlayGateway
   }
 
   /**
-   * A guesser of the explaining team answers. Acknowledged whether right or
-   * wrong; a right answer reaches the room as `word:guessed`.
+   * A player writes in the room's chat: a hint, an answer or a plain message.
+   * The room gets it as `chat:message`; a right answer then as
+   * `word:guessed`. A message sent again (its clientId) is acknowledged
+   * without reaching the room twice.
    */
   @Can.Anyone()
   @SubscribeMessage(CLIENT_EVENTS.chatMessage)
-  async answer(
+  async say(
     @ConnectedSocket() socket: Socket,
-    @MessageBody() { code, text }: ChatMessageDto,
+    @MessageBody() { code, clientId, text }: ChatMessageDto,
   ): Promise<GameAck> {
-    await this.game.answer(requireUserId(socket), code, text);
+    await this.game.say(requireUserId(socket), code, clientId, text);
     return OK;
   }
 
   private async passOn(change: GameChange): Promise<void> {
-    const { code, roundStarted, wordGuessed, wordSkipped, scoreUpdated, word } = change;
+    const { code, message, roundStarted, wordGuessed, wordSkipped, scoreUpdated, word } = change;
     const { roundEnded, gameEnded } = change;
     const channel = roomChannel(code);
+    if (message) {
+      this.server.to(channel).emit(SERVER_EVENTS.chatMessage, message);
+      // Nothing but a message: the game is the same, no snapshot follows.
+      const onlyMessage = Object.entries(change).every(
+        ([key, value]) => key === 'code' || key === 'message' || value === undefined,
+      );
+      if (onlyMessage) return;
+    }
     // The events in the order they happened; the snapshot then confirms them.
     if (wordGuessed) this.server.to(channel).emit(SERVER_EVENTS.wordGuessed, wordGuessed);
     if (wordSkipped) this.server.to(channel).emit(SERVER_EVENTS.wordSkipped, wordSkipped);

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { getQueueToken } from '@nestjs/bullmq';
 
 import type { Queue } from 'bullmq';
@@ -151,7 +153,13 @@ describe('Game play (e2e)', () => {
       waitFor(explainer, 'word:assigned'),
       waitFor(explainer, 'game:ended'),
     ]);
-    expect(await send(socket, 'chat:message', { code: game.code, text: shownWord(game) })).toEqual({
+    expect(
+      await send(socket, 'chat:message', {
+        code: game.code,
+        clientId: randomUUID(),
+        text: shownWord(game),
+      }),
+    ).toEqual({
       ok: true,
     });
     await next;
@@ -241,7 +249,11 @@ describe('Game play (e2e)', () => {
       for (const [, socket] of others) socket.on('word:assigned', () => leaked++);
 
       expect(
-        await send(guesser, 'chat:message', { code: game.code, text: ` ${word.toUpperCase()}!` }),
+        await send(guesser, 'chat:message', {
+          code: game.code,
+          clientId: randomUUID(),
+          text: ` ${word.toUpperCase()}!`,
+        }),
       ).toEqual({ ok: true });
 
       const guesserId = [...game.socketOf].find(([, socket]) => socket === guesser)![0];
@@ -266,7 +278,11 @@ describe('Game play (e2e)', () => {
       for (const socket of game.socketOf.values()) socket.on('word:guessed', () => guessed++);
 
       expect(
-        await send(guesserOf(game), 'chat:message', { code: game.code, text: 'zebra' }),
+        await send(guesserOf(game), 'chat:message', {
+          code: game.code,
+          clientId: randomUUID(),
+          text: 'zebra',
+        }),
       ).toEqual({
         ok: true,
       });
@@ -296,8 +312,8 @@ describe('Game play (e2e)', () => {
       game.socketOf.get(carol.id)!.on('word:guessed', () => guessed++);
 
       const acks = await Promise.all([
-        send(guesserOf(game, 0), 'chat:message', { code: game.code, text }),
-        send(guesserOf(game, 1), 'chat:message', { code: game.code, text }),
+        send(guesserOf(game, 0), 'chat:message', { code: game.code, clientId: randomUUID(), text }),
+        send(guesserOf(game, 1), 'chat:message', { code: game.code, clientId: randomUUID(), text }),
       ]);
 
       expect(acks).toEqual([{ ok: true }, { ok: true }]);
@@ -306,26 +322,24 @@ describe('Game play (e2e)', () => {
       expect(scoreOf(await sync(game), 1)).toBe(1);
     });
 
-    it('refuses the explainer, the other team, and a round not running', async () => {
+    it('scores no answer before the round starts, nor one of the explainer or the other team', async () => {
       const game = await startGame();
-      const text = 'cat';
-      expect(await send(guesserOf(game), 'chat:message', { code: game.code, text })).toEqual({
-        ok: false,
-        code: 'ROUND_NOT_ACTIVE',
-      });
+      const say = (socket: Socket, text: string) =>
+        send(socket, 'chat:message', { code: game.code, clientId: randomUUID(), text });
+      // Before the round, everyone writes plain messages: no word is on screen.
+      for (const word of WORDS) expect(await say(guesserOf(game), word)).toEqual({ ok: true });
       await startRound(game);
 
-      expect(await send(explainerOf(game), 'chat:message', { code: game.code, text })).toEqual({
-        ok: false,
-        code: 'NOT_GUESSER',
-      });
-      expect(await send(opponentOf(game), 'chat:message', { code: game.code, text })).toEqual({
+      // The explainer's message is a hint, the other team only reads.
+      expect(await say(explainerOf(game), shownWord(game))).toEqual({ ok: true });
+      expect(await say(opponentOf(game), shownWord(game))).toEqual({
         ok: false,
         code: 'NOT_YOUR_TURN',
       });
+      expect(await scoreEvents()).toEqual([]);
     });
 
-    it('refuses an answer after the deadline, by the server clock, before the timer runs', async () => {
+    it('scores no answer after the deadline, by the server clock, before the timer runs', async () => {
       const game = await startGame();
       await startRound(game);
       await dataSource.query(
@@ -333,9 +347,16 @@ describe('Game play (e2e)', () => {
       );
 
       expect(
-        await send(guesserOf(game), 'chat:message', { code: game.code, text: shownWord(game) }),
-      ).toEqual({ ok: false, code: 'ROUND_NOT_ACTIVE' });
+        await send(guesserOf(game), 'chat:message', {
+          code: game.code,
+          clientId: randomUUID(),
+          text: shownWord(game),
+        }),
+      ).toEqual({ ok: true });
       expect(await scoreEvents()).toEqual([]);
+      expect(await dataSource.query('SELECT "kind", "roundId" FROM "messages"')).toEqual([
+        { kind: 'lobby', roundId: null },
+      ]);
     });
 
     it.each([
@@ -346,7 +367,13 @@ describe('Game play (e2e)', () => {
       const game = await startGame();
       await startRound(game);
 
-      expect(await send(guesserOf(game), 'chat:message', { code: game.code, text })).toEqual({
+      expect(
+        await send(guesserOf(game), 'chat:message', {
+          code: game.code,
+          clientId: randomUUID(),
+          text,
+        }),
+      ).toEqual({
         ok: false,
         code: 'VALIDATION_FAILED',
         details: [{ field: 'text', code }],

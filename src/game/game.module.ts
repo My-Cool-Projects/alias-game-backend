@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from '../auth/auth.module.js';
+import { ChatModule } from '../chat/chat.module.js';
 import { RoomsModule } from '../rooms/rooms.module.js';
 import { WordsModule } from '../words/words.module.js';
 import { GamePlayer } from './game-player.entity.js';
@@ -28,9 +29,11 @@ import { ScoreEvent } from './score-event.entity.js';
     // ActiveSessionService: sessions that end close their sockets.
     // RoomsService: the lobby rules and the changes passed on to the sockets.
     // GamePoolService: the words of a game.
+    // ChatService: the chat's messages and rate limit.
     AuthModule,
     RoomsModule,
     WordsModule,
+    ChatModule,
   ],
   providers: [
     GameGateway,

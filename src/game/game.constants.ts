@@ -29,7 +29,7 @@ export const CLIENT_EVENTS = {
   gameStart: 'game:start',
   roundStart: 'round:start',
   wordSkip: 'word:skip',
-  /** In sprint 4 only the answers of the explainer's team (sprint 5: the whole chat). */
+  /** A message to the room's chat: a hint, an answer, or a plain message. */
   chatMessage: 'chat:message',
 } as const;
 
@@ -61,6 +61,8 @@ export const SERVER_EVENTS = {
   scoreUpdated: 'score:updated',
   /** The game ended: its result. The room is back in its lobby. */
   gameEnded: 'game:ended',
+  /** A message of the room's chat. */
+  chatMessage: 'chat:message',
 } as const;
 
 /**
@@ -109,7 +111,6 @@ export const GAME_ERROR_CODES = {
   notExplainer: 'NOT_EXPLAINER',
   roundNotReady: 'ROUND_NOT_READY',
   roundNotActive: 'ROUND_NOT_ACTIVE',
-  notGuesser: 'NOT_GUESSER',
   notYourTurn: 'NOT_YOUR_TURN',
   skipLimit: 'SKIP_LIMIT',
   gamePaused: 'GAME_PAUSED',

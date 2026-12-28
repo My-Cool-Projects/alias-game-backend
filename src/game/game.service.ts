@@ -3,6 +3,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { DataSource, type EntityManager } from 'typeorm';
 
+import { answerLimitErrors } from '../chat/answer-limits.js';
+import { ChatService } from '../chat/chat.service.js';
+import type { MessageKind } from '../chat/chat.types.js';
+import { validationFailed } from '../common/index.js';
 import { TEAM_MIN_PLAYERS, TEAM_NUMBERS } from '../rooms/rooms.constants.js';
 import { notInRoom } from '../rooms/rooms.errors.js';
 import { RoomsService } from '../rooms/rooms.service.js';
@@ -19,7 +23,6 @@ import {
   gameNotRunning,
   gamePaused,
   notExplainer,
-  notGuesser,
   notYourTurn,
   noWords,
   roundNotActive,
@@ -86,6 +89,7 @@ export class GameService {
     private readonly games: GameRepository,
     private readonly pool: GamePoolService,
     private readonly timers: RoundTimers,
+    private readonly chat: ChatService,
   ) {}
 
   /**
@@ -172,30 +176,79 @@ export class GameService {
   }
 
   /**
-   * A guesser of the explaining team answers (chat:message, sprint 4). A wrong
-   * answer changes nothing. A right one, the first the server takes, scores
-   * for the team (the streak bonus included) and shows the explainer the next
-   * word; when no word is left, the game ends at once by score.
+   * A player writes in the room's chat (chat:message; game rules, section 6).
+   * What they may write depends on the game:
+   *
+   * - no game runs: every player of the room, a plain message;
+   * - a round runs (active, before its deadline by the database's clock): its
+   *   explainer a hint, a guesser of their team an answer within the answer
+   *   limits; the other team only reads. The first right answer the server
+   *   takes scores for the team (the streak bonus included) and shows the
+   *   explainer the next word; when no word is left, the game ends at once
+   *   by score. A wrong one is a message like any other;
+   * - otherwise (a round ready or paused, a round's time just up): every
+   *   player of the game, a plain message. An answer after the deadline is
+   *   never scored.
+   *
+   * Every message is counted for the rate limit first. A message the user
+   * sent before (the same clientId) is not stored or delivered again, and an
+   * answer is not checked again: the sender gets the same acknowledgement.
    */
-  async answer(userId: string, code: string, text: string): Promise<void> {
-    await this.changeActiveRound(userId, code, async (manager, active, held) => {
-      if (userId === active.round.explainerId) throw notGuesser();
-      const player = active.players.find((candidate) => candidate.userId === userId);
-      if (player?.teamNo !== active.teamNo || player.leftAt !== null) throw notYourTurn();
-      const shown = await this.games.findPendingWord(manager, active.round.id);
-      if (!shown || !isCorrectAnswer(text, shown.textNorm)) return null;
-
-      await this.games.resolveWord(manager, shown.id, 'guessed', userId);
-      const scoreUpdated = await this.score(manager, active, shown.id, 'guessed');
-      return {
-        change: {
-          code,
-          wordGuessed: { code, number: active.round.number, text: shown.text, guessedBy: userId },
-          scoreUpdated,
-          ...(await this.nextWord(manager, active, held)),
-        },
-      };
-    });
+  async say(userId: string, code: string, clientId: string, text: string): Promise<void> {
+    await this.chat.limit(userId);
+    const game = await this.games.findRunningByCode(code);
+    if (!game) {
+      await this.sayInLobby(userId, code, clientId, text);
+      return;
+    }
+    if ((await this.rooms.findCodeOfUser(userId)) !== code) throw notInRoom();
+    const held: { word?: PoolWord } = {};
+    let outcome: Outcome | null;
+    try {
+      outcome = await this.dataSource.transaction(async (manager) => {
+        const post = async (kind: MessageKind, round: Round | null) =>
+          await this.chat.post(manager, code, {
+            roomId: game.roomId,
+            round: round && { id: round.id, number: round.number },
+            userId,
+            clientId,
+            kind,
+            text,
+          });
+        // A game that ended meanwhile is back in its lobby.
+        const locked = await this.games.lockRunning(manager, game.id);
+        const round = locked && (await this.games.findOpenRoundIn(manager, game.id));
+        if (
+          round?.status !== 'active' ||
+          !round.endsAt ||
+          round.endsAt <= (await this.games.now(manager))
+        ) {
+          const message = await post('lobby', null);
+          return message && { change: { code, message } };
+        }
+        if (userId === round.explainerId) {
+          const message = await post('explanation', round);
+          return message && { change: { code, message } };
+        }
+        const players = await this.games.findPlayersIn(manager, game.id);
+        const teamNo = teamOfExplainer(players, round);
+        const player = players.find((candidate) => candidate.userId === userId);
+        if (player?.teamNo !== teamNo || player.leftAt !== null) throw notYourTurn();
+        const errors = answerLimitErrors(text);
+        if (errors.length > 0) throw validationFailed(errors);
+        // Stored first: an answer sent again is not checked again.
+        const message = await post('answer', round);
+        if (!message) return null;
+        const active: ActiveRound = { code, game, round, teamNo, players };
+        return {
+          change: { code, message, ...(await this.guess(manager, active, held, userId, text)) },
+        };
+      });
+    } catch (error) {
+      if (held.word) await this.putBack(game.roomId, held.word);
+      throw error;
+    }
+    if (outcome) await this.afterCommit(game.roomId, outcome);
   }
 
   /**
@@ -611,9 +664,9 @@ export class GameService {
   }
 
   /**
-   * Runs a change of the room's active round (an answer, a skip) in one
+   * Runs a change of the room's active round (a skip) in one
    * transaction under the game's lock: the round must be active and before its
-   * deadline by the database's clock, so a late answer is refused. The change
+   * deadline by the database's clock, so a late skip is refused. The change
    * gives null when it changes nothing.
    */
   private async changeActiveRound(
@@ -758,6 +811,50 @@ export class GameService {
         result: result as RoundEnded['words'][number]['result'],
       })),
       points: await this.games.sumRoundPoints(manager, round.id),
+    };
+  }
+
+  /** A plain message in a room that plays no game, from one of its players. */
+  private async sayInLobby(
+    userId: string,
+    code: string,
+    clientId: string,
+    text: string,
+  ): Promise<void> {
+    const roomId = await this.chat.findRoomIdOfPlayer(userId, code);
+    if (!roomId) throw notInRoom();
+    const message = await this.chat.post(this.dataSource.manager, code, {
+      roomId,
+      round: null,
+      userId,
+      clientId,
+      kind: 'lobby',
+      text,
+    });
+    if (message) this.changes.next({ code, message });
+  }
+
+  /**
+   * An answer of a guesser of the explaining team: when it names the word on
+   * screen, the word is guessed and scored, and the next one comes up. What
+   * it changed in the game; nothing for a wrong one.
+   */
+  private async guess(
+    manager: EntityManager,
+    active: ActiveRound,
+    held: { word?: PoolWord },
+    userId: string,
+    text: string,
+  ): Promise<Omit<GameChange, 'code'>> {
+    const shown = await this.games.findPendingWord(manager, active.round.id);
+    if (!shown || !isCorrectAnswer(text, shown.textNorm)) return {};
+
+    await this.games.resolveWord(manager, shown.id, 'guessed', userId);
+    const { code, round } = active;
+    return {
+      wordGuessed: { code, number: round.number, text: shown.text, guessedBy: userId },
+      scoreUpdated: await this.score(manager, active, shown.id, 'guessed'),
+      ...(await this.nextWord(manager, active, held)),
     };
   }
 
