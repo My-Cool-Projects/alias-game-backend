@@ -27,6 +27,7 @@ export const CLIENT_EVENTS = {
   roomKick: 'room:kick',
   roomHost: 'room:host',
   gameStart: 'game:start',
+  roundStart: 'round:start',
 } as const;
 
 /** Server-to-client events. */
@@ -41,6 +42,12 @@ export const SERVER_EVENTS = {
   roomKicked: 'room:kicked',
   /** The full snapshot of the room's running game, with its version; never the word. */
   gameState: 'game:state',
+  /** The explainer started the round: its deadline, by the server's clock. */
+  roundStarted: 'round:started',
+  /** The word to explain, to the explainer's sockets only. */
+  wordAssigned: 'word:assigned',
+  /** The round's time ran out: its summary. */
+  roundEnded: 'round:ended',
 } as const;
 
 /**
@@ -85,4 +92,14 @@ export const OPEN_ROUND_STATUSES = ['ready', 'active', 'paused'] as const;
 /** Values of `code` in game error bodies (see game.errors.ts). */
 export const GAME_ERROR_CODES = {
   noWords: 'NO_WORDS',
+  gameNotRunning: 'GAME_NOT_RUNNING',
+  notExplainer: 'NOT_EXPLAINER',
+  roundNotReady: 'ROUND_NOT_READY',
 } as const;
+
+/** The BullMQ queue of the game's timers (technical spec, A9). */
+export const ROUND_TIMERS_QUEUE = 'round-timers';
+/** The job that ends a round at its deadline. */
+export const ROUND_END_JOB = 'round-end';
+/** One round-end job per round: adding it again changes nothing (BullMQ refuses ":" in ids). */
+export const roundEndJobId = (roundId: string) => `${ROUND_END_JOB}-${roundId}`;
