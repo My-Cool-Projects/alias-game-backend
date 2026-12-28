@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import type { Socket } from 'socket.io-client';
 import { DataSource } from 'typeorm';
 
-import { ROUND_TIMERS_QUEUE, roundEndJobId } from './../src/game/game.constants.js';
+import { ROUND_END_JOB, ROUND_TIMERS_QUEUE } from './../src/game/game.constants.js';
 import type {
   GameEnded,
   GameState,
@@ -20,7 +20,7 @@ import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import { GamePoolService } from './../src/words/game-pool.service.js';
 import { gamePoolKey } from './../src/words/words.constants.js';
 import { cleanUp } from './support/database.js';
-import { startGameRoom, type GameRoomKit, type Player } from './support/game-room.js';
+import { startGameRoom, timerJob, type GameRoomKit, type Player } from './support/game-room.js';
 import { send, sleep, stateWhere, waitFor } from './support/game-socket.js';
 
 const WORDS = [
@@ -169,7 +169,7 @@ describe('Game play (e2e)', () => {
       `UPDATE "rounds" SET "endsAt" = now() - interval '1 second'
        WHERE "status" = 'active' RETURNING "id"`,
     )) as [{ id: string }[], number];
-    await (await queue.getJob(roundEndJobId(rows[0]!.id)))!.promote();
+    await (await timerJob(queue, ROUND_END_JOB, rows[0]!.id))!.promote();
     const result = await next;
     if ((result as GameState).round) game.state = result as GameState;
     return result;

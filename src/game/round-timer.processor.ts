@@ -2,14 +2,20 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 
 import { DelayedError, Job, UnrecoverableError } from 'bullmq';
 
-import { ROUND_END_JOB, ROUND_TIMERS_QUEUE } from './game.constants.js';
+import {
+  EXPLAINER_AWAY_JOB,
+  GAME_PAUSE_JOB,
+  ROUND_END_JOB,
+  ROUND_TIMERS_QUEUE,
+} from './game.constants.js';
 import { GameService } from './game.service.js';
-import type { RoundEndJob } from './game.types.js';
+import type { GamePauseJob, RoundEndJob } from './game.types.js';
 
 /**
- * Runs the round timers. A job may run early (the app's clock is not the
- * database's) or twice (a retry): GameService ends a round only once, and only
- * at its deadline by the database's clock; an early job waits again.
+ * Runs the game's timers: a round's deadline, an explainer's time to come
+ * back, a pause's end. A job may run early (the app's clock is not the
+ * database's) or twice (a retry): GameService acts once, and only at the
+ * deadline by the database's clock; an early job waits again.
  */
 @Processor(ROUND_TIMERS_QUEUE)
 export class RoundTimerProcessor extends WorkerHost {
@@ -17,14 +23,24 @@ export class RoundTimerProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<RoundEndJob>, token?: string): Promise<void> {
-    if (job.name !== ROUND_END_JOB) {
-      throw new UnrecoverableError(`Unknown round timer "${job.name}"`);
-    }
-    const { notBefore } = await this.game.endRound(job.data.roundId);
+  async process(job: Job<RoundEndJob | GamePauseJob>, token?: string): Promise<void> {
+    const { notBefore } = await this.run(job);
     if (notBefore) {
       await job.moveToDelayed(notBefore.getTime(), token);
       throw new DelayedError();
+    }
+  }
+
+  private async run(job: Job<RoundEndJob | GamePauseJob>): Promise<{ notBefore?: Date }> {
+    switch (job.name) {
+      case ROUND_END_JOB:
+        return await this.game.endRound((job.data as RoundEndJob).roundId);
+      case EXPLAINER_AWAY_JOB:
+        return await this.game.dropAwayExplainer((job.data as RoundEndJob).roundId);
+      case GAME_PAUSE_JOB:
+        return await this.game.endPause((job.data as GamePauseJob).gameId);
+      default:
+        throw new UnrecoverableError(`Unknown round timer "${job.name}"`);
     }
   }
 }

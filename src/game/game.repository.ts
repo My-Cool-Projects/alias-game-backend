@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import { In, Repository, type EntityManager } from 'typeorm';
 
+import { RoomPlayer } from '../rooms/room-player.entity.js';
 import { Room } from '../rooms/room.entity.js';
 import { TEAM_NUMBERS } from '../rooms/rooms.constants.js';
 import type { StartingPlayer, TeamNumber } from '../rooms/rooms.types.js';
@@ -20,6 +21,7 @@ export interface LockedGame {
   id: string;
   roomId: string;
   status: Game['status'];
+  pausedUntil: Date | null;
 }
 
 /** A word of a round with its text, for the summary and for the explainer. */
@@ -91,21 +93,74 @@ export class GameRepository {
    */
   async lockRunning(manager: EntityManager, gameId: string): Promise<LockedGame | null> {
     return await manager.getRepository(Game).findOne({
-      select: { id: true, roomId: true, status: true },
+      select: { id: true, roomId: true, status: true, pausedUntil: true },
       where: { id: gameId, status: In([...RUNNING_GAME_STATUSES]) },
       lock: { mode: 'pessimistic_write' },
     });
   }
 
-  /** The code and the target score of the game's room. */
+  /** The code, status and target score of the game's room. */
   async findRoom(
     manager: EntityManager,
     roomId: string,
-  ): Promise<{ code: string; targetScore: number }> {
+  ): Promise<Pick<Room, 'code' | 'status' | 'targetScore'>> {
     return await manager.getRepository(Room).findOneOrFail({
-      select: { id: true, code: true, targetScore: true },
+      select: { id: true, code: true, status: true, targetScore: true },
       where: { id: roomId },
     });
+  }
+
+  /** The users in the game's room now: a player of the game who is not there left it. */
+  async findRoomPlayerIds(manager: EntityManager, roomId: string): Promise<Set<string>> {
+    const rows = await manager.getRepository(RoomPlayer).find({
+      select: { userId: true },
+      where: { roomId },
+    });
+    return new Set(rows.map(({ userId }) => userId));
+  }
+
+  /** Marks the players as gone from the game (left now) or back in it. */
+  async setLeft(
+    manager: EntityManager,
+    gameId: string,
+    userIds: readonly string[],
+    left: boolean,
+  ): Promise<void> {
+    if (userIds.length === 0) return;
+    await manager
+      .getRepository(GamePlayer)
+      .update({ gameId, userId: In([...userIds]) }, { leftAt: left ? () => 'now()' : null });
+  }
+
+  /** Pauses the game for so many seconds and gives the time it ends without a winner. */
+  async pauseGame(manager: EntityManager, gameId: string, seconds: number): Promise<Date> {
+    const [rows] = (await manager.query(
+      `UPDATE "games" SET "status" = 'paused', "pausedUntil" = now() + make_interval(secs => $2)
+       WHERE "id" = $1 AND "status" = 'active'
+       RETURNING "pausedUntil"`,
+      [gameId, seconds],
+    )) as [{ pausedUntil: Date }[], number];
+    return rows[0]!.pausedUntil;
+  }
+
+  /** The paused game runs again. */
+  async resumeGame(manager: EntityManager, gameId: string): Promise<void> {
+    await manager
+      .getRepository(Game)
+      .update({ id: gameId, status: 'paused' }, { status: 'active', pausedUntil: null });
+  }
+
+  /** Ends the game without a result. */
+  async abortGame(manager: EntityManager, gameId: string): Promise<void> {
+    await manager.getRepository(Game).update(
+      { id: gameId },
+      {
+        status: 'aborted',
+        winnerTeam: null,
+        pausedUntil: null,
+        finishedAt: () => 'now()',
+      },
+    );
   }
 
   /** Marks a change players see; in the transaction of the change. */
@@ -152,6 +207,61 @@ export class GameRepository {
     await manager
       .getRepository(Round)
       .update({ id: roundId }, { status: 'finished', finishedAt: () => 'now()' });
+  }
+
+  /** Cuts an open round short now: a ready one never started. */
+  async abortRound(manager: EntityManager, roundId: string): Promise<void> {
+    await manager.query(
+      `UPDATE "rounds" SET "status" = 'aborted', "finishedAt" = now(),
+         "startedAt" = COALESCE("startedAt", now()), "endsAt" = NULL, "remainingMs" = NULL,
+         "explainerAwayUntil" = NULL
+       WHERE "id" = $1`,
+      [roundId],
+    );
+  }
+
+  /**
+   * Pauses an active round before its deadline, keeping the time it has left;
+   * false when its deadline has passed (its timer ends it).
+   */
+  async freezeRound(manager: EntityManager, roundId: string): Promise<boolean> {
+    const [, affected] = (await manager.query(
+      `UPDATE "rounds" SET "status" = 'paused', "endsAt" = NULL,
+         "remainingMs" = CEIL(EXTRACT(EPOCH FROM "endsAt" - now()) * 1000)::integer
+       WHERE "id" = $1 AND "status" = 'active' AND "endsAt" > now()`,
+      [roundId],
+    )) as [unknown, number];
+    return affected === 1;
+  }
+
+  /** Runs a paused round again with the time it had left; its new deadline. */
+  async resumeRound(manager: EntityManager, roundId: string): Promise<Date> {
+    const [rows] = (await manager.query(
+      `UPDATE "rounds" SET "status" = 'active',
+         "endsAt" = now() + make_interval(secs => "remainingMs" / 1000.0), "remainingMs" = NULL
+       WHERE "id" = $1 AND "status" = 'paused'
+       RETURNING "endsAt"`,
+      [roundId],
+    )) as [{ endsAt: Date }[], number];
+    return rows[0]!.endsAt;
+  }
+
+  /**
+   * Gives the explainer of the open round so many seconds to come back, and
+   * the time; null seconds: they are back.
+   */
+  async setExplainerAway(
+    manager: EntityManager,
+    roundId: string,
+    seconds: number | null,
+  ): Promise<Date | null> {
+    const [rows] = (await manager.query(
+      `UPDATE "rounds" SET "explainerAwayUntil" = now() + make_interval(secs => $2::integer)
+       WHERE "id" = $1
+       RETURNING "explainerAwayUntil"`,
+      [roundId, seconds],
+    )) as [{ explainerAwayUntil: Date | null }[], number];
+    return rows[0]!.explainerAwayUntil;
   }
 
   /** Puts a word on the round's screen: the one pending word. */
@@ -265,7 +375,7 @@ export class GameRepository {
     return turns;
   }
 
-  /** The game has its result; null winner is a draw. */
+  /** The game has its result; null winner is a draw. A paused game may end too, at a round's deadline. */
   async finishGame(
     manager: EntityManager,
     gameId: string,
@@ -273,7 +383,10 @@ export class GameRepository {
   ): Promise<void> {
     await manager
       .getRepository(Game)
-      .update({ id: gameId }, { status: 'finished', winnerTeam, finishedAt: () => 'now()' });
+      .update(
+        { id: gameId },
+        { status: 'finished', winnerTeam, pausedUntil: null, finishedAt: () => 'now()' },
+      );
   }
 
   /** The words of the round with their text, in the order they were shown. */

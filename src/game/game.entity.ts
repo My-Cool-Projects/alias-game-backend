@@ -33,6 +33,7 @@ import type { GameStatus } from './game.types.js';
 @Check('gamesWinnerTeamCheck', `"winnerTeam" IN (${TEAM_NUMBERS.join(', ')})`)
 @Check('gamesVersionCheck', `"version" >= 0`)
 // A game has an end exactly when it is over.
+@Check('gamesPausedUntilCheck', `("status" = 'paused') = ("pausedUntil" IS NOT NULL)`)
 @Check('gamesFinishedAtCheck', `("status" IN ('finished', 'aborted')) = ("finishedAt" IS NOT NULL)`)
 export class Game {
   @PrimaryGeneratedColumn('uuid', { name: 'id', primaryKeyConstraintName: 'gamesPk' })
@@ -59,6 +60,10 @@ export class Game {
   /** Goes up with every change players see, in its transaction (like `rooms.version`). */
   @Column({ name: 'version', type: 'integer', default: 0 })
   version!: number;
+
+  /** While a team has fewer than two connected players: the game ends without a winner then. */
+  @Column({ name: 'pausedUntil', type: 'timestamptz', nullable: true })
+  pausedUntil!: Date | null;
 
   @Column({ name: 'startedAt', type: 'timestamptz', default: () => 'now()' })
   startedAt!: Date;

@@ -13,6 +13,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp, configureWebSockets } from './../src/app.setup.js';
 import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import { GameGateway } from './../src/game/game.gateway.js';
+import { cleanUp } from './support/database.js';
 
 // Redis comes from Testcontainers. Matches CORS_ORIGINS in vitest.config.e2e.ts.
 const ALLOWED_ORIGIN = 'http://localhost:5173';
@@ -61,7 +62,7 @@ describe('WebSockets (e2e)', () => {
     second = await startApp();
 
     const dataSource = first.app.get<DataSource>(getDataSourceToken());
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     await dataSource.query(
       `INSERT INTO "users" ("email", "nickname", "nicknameNorm", "role", "dataConsentAt",
          "passwordHash", "activatedAt")

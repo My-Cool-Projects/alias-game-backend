@@ -179,6 +179,7 @@ and a player's socket on `room:sync` while a game runs. When the game ends,
   code: string; // the room's
   version: number;
   status: 'active' | 'paused' | 'finished' | 'aborted';
+  pausedUntil: string | null; // a paused game ends without a winner then; null unless paused
   winnerTeam: 1 | 2 | null; // null while the game runs, and in a draw
   startedAt: string; // ISO 8601
   finishedAt: string | null;
@@ -198,6 +199,7 @@ and a player's socket on `room:sync` while a game runs. When the game ends,
     startedAt: string | null; // null while ready: the explainer has not started it
     endsAt: string | null; // the server's deadline; null while ready or paused
     remainingMs: number | null; // time left of a paused round
+    explainerAwayUntil: string | null; // the explainer has no socket: the round ends then unless they come back
     skipsUsed: number;
   } | null;
   serverTime: string; // the server's clock when the snapshot was made
@@ -208,6 +210,31 @@ and a player's socket on `room:sync` while a game runs. When the game ends,
 change of the game. **Keep a snapshot only if its `version` is higher than the
 one held.** A round is `ready` from its start until its explainer starts it.
 Count a timer down from `endsAt` against `serverTime`, not the client's clock.
+`left`: the player left the room during the game; they may `room:join` back
+into their team while it runs.
+
+#### Pauses and absences
+
+The server watches who of the game's players has a socket connected, on any
+instance (game rules, section 13). Every change below comes as `game:state`:
+
+- **A team has fewer than two connected players** (gone, or left the room):
+  the game is `paused` for 3 minutes, until `pausedUntil`. An active round is
+  `paused` too, keeping the time it had left in `remainingMs`; nobody plays
+  meanwhile (`ROUND_NOT_ACTIVE`, `GAME_PAUSED`). When both teams have two
+  connected players again, the game is `active` and its round runs again
+  with that time: a new `endsAt`, and the explainer gets `word:assigned`
+  again. When the pause runs out, the game ends without a winner
+  (`game:ended`, reason `abandoned`).
+- **The explainer of the open round has no socket** while the game runs (a
+  team of three or more): the round's time keeps running, and the explainer
+  has 20 seconds, until `round.explainerAwayUntil`, to come back. Back in
+  time, nothing else changes; otherwise the round ends (`round:ended`, reason
+  `explainerGone`), its points kept, and the other team's round is `ready`.
+  An explainer who leaves the room ends the round at once.
+- A pause holds every clock but its own: while the game is paused, an absent
+  explainer's 20 seconds do not run, and start again if they are still away
+  when the game runs again.
 
 ### `round:started`
 
@@ -246,7 +273,8 @@ Keep it in memory only.
 
 ### `round:ended`
 
-The round's time ran out. Every player of the room gets the summary, then
+The round's time ran out, or the round was cut short because its explainer
+left or did not come back in time. Every player of the room gets the summary, then
 `game:state` with the other team's next round already `ready`, its explainer
 picked. There is no summary phase on the server: show the summary until the
 next explainer starts.
@@ -255,12 +283,13 @@ next explainer starts.
 {
   code: string;
   number: number;
+  reason: 'timeUp' | 'explainerGone';
   teamNo: 1 | 2;
   explainerId: string;
   words: {
     // in the order they were shown
     text: string;
-    result: 'guessed' | 'skipped' | 'expired'; // expired: on the screen when the time ran out
+    result: 'guessed' | 'skipped' | 'expired'; // expired: on the screen when the round ended
   }
   [];
   points: number; // the change of the team's score in the round
@@ -324,8 +353,8 @@ teams: every player gets `room:state` with `status: 'lobby'`, and no more
 ```ts
 {
   code: string;
-  reason: 'score' | 'noWords';
-  winnerTeam: 1 | 2 | null; // null: a draw
+  reason: 'score' | 'noWords' | 'abandoned';
+  winnerTeam: 1 | 2 | null; // null: a draw, or abandoned
   teams: {
     teamNo: 1 | 2;
     score: number;
@@ -339,6 +368,9 @@ teams: every player gets `room:state` with `status: 'lobby'`, and no more
   another full circle.
 - `noWords`: at once, mid-round, when the last word was guessed or skipped;
   `round:ended` comes first. Equal scores are a draw.
+- `abandoned`: a pause ran out with a team still short of two connected
+  players, or the last player left the room. No winner; the game does not
+  count. A room its last player left stays closed.
 
 ### `session:revoked`
 
@@ -377,18 +409,22 @@ again by a player of the room, it changes nothing.
 
 On success the room, the new player's sockets included, gets `room:state`.
 
-| `code`            | When                                                          |
-| ----------------- | ------------------------------------------------------------- |
-| `ROOM_NOT_FOUND`  | No open room has this code.                                   |
-| `ALREADY_IN_ROOM` | The user is in another room: leave it first.                  |
-| `ROOM_IN_GAME`    | A game is running; its own players come back by reconnecting. |
-| `ROOM_FULL`       | The room has 12 players.                                      |
+| `code`            | When                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------- |
+| `ROOM_NOT_FOUND`  | No open room has this code.                                                            |
+| `ALREADY_IN_ROOM` | The user is in another room: leave it first.                                           |
+| `ROOM_IN_GAME`    | A game is running that the user does not play (its players come back by reconnecting). |
+| `ROOM_FULL`       | The room has 12 players.                                                               |
+
+While a game runs, a player of it who left the room may join again: they
+are back in their team (`left: false` in `game:state`).
 
 ### `room:leave`
 
 Leaves the room; the same as `POST /api/v1/rooms/{code}/leave`. The host
 passes to the player who joined first; the room closes when its last player
-leaves.
+leaves. During a game the player is `left` in `game:state` and may join
+again while it runs; see Pauses and absences under `game:state`.
 
 ```ts
 {
@@ -556,7 +592,8 @@ The room gets `round:started` and `game:state`; the explainer gets
 | `NOT_IN_ROOM`       | The user is not a player of this room.           |
 | `GAME_NOT_RUNNING`  | The room plays no game.                          |
 | `NOT_EXPLAINER`     | The user is not the explainer of the open round. |
-| `ROUND_NOT_READY`   | The round is not waiting for its start (paused). |
+| `ROUND_NOT_READY`   | The round is not waiting for its start.          |
+| `GAME_PAUSED`       | The game is paused: a team is short of players.  |
 | `VALIDATION_FAILED` | `code` is not a room code.                       |
 
 ### `chat:message`

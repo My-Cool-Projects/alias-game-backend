@@ -122,8 +122,15 @@ export class RoomsService {
         const room = await this.rooms.lockOpenByCode(manager, code);
         if (!room) throw roomNotFound();
         if (await this.rooms.isPlayer(manager, room.id, userId)) return;
-        // Players of a running game come back by reconnecting, not by joining.
-        if (room.status !== 'lobby') throw roomInGame();
+        if (room.status !== 'lobby') {
+          // Only a player who left the running game comes back, to their team.
+          const teamNo = await this.rooms.findRunningGameTeam(manager, room.id, userId);
+          if (teamNo === null) throw roomInGame();
+          await this.rooms.insertPlayer(manager, room.id, userId, teamNo);
+          await this.rooms.bumpVersion(manager, room.id);
+          joined = true;
+          return;
+        }
         if ((await this.rooms.countPlayers(manager, room.id)) >= ROOM_MAX_PLAYERS) {
           throw roomFull();
         }
@@ -276,11 +283,13 @@ export class RoomsService {
   /**
    * The room's game ended: the room is back in its lobby with the same
    * players, teams and host, for a new game. In the game's transaction; tell
-   * the players with `announce` after the commit.
+   * the players with `announce` after the commit. A room its last player
+   * left stays closed.
    */
   async returnToLobby(manager: EntityManager, roomId: string): Promise<void> {
-    await this.rooms.setStatus(manager, roomId, 'lobby');
-    await this.rooms.bumpVersion(manager, roomId);
+    if (await this.rooms.endPlaying(manager, roomId)) {
+      await this.rooms.bumpVersion(manager, roomId);
+    }
   }
 
   /** Passes a committed change of the room on to its players. */

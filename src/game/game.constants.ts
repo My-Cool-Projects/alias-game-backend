@@ -110,6 +110,7 @@ export const GAME_ERROR_CODES = {
   notGuesser: 'NOT_GUESSER',
   notYourTurn: 'NOT_YOUR_TURN',
   skipLimit: 'SKIP_LIMIT',
+  gamePaused: 'GAME_PAUSED',
 } as const;
 
 /** Limits of an answer (game rules, section 6). */
@@ -120,5 +121,21 @@ export const ANSWER_MAX_WORDS = 5;
 export const ROUND_TIMERS_QUEUE = 'round-timers';
 /** The job that ends a round at its deadline. */
 export const ROUND_END_JOB = 'round-end';
-/** One round-end job per round: adding it again changes nothing (BullMQ refuses ":" in ids). */
-export const roundEndJobId = (roundId: string) => `${ROUND_END_JOB}-${roundId}`;
+/** The job that aborts a round whose explainer did not come back in time. */
+export const EXPLAINER_AWAY_JOB = 'explainer-away';
+/** The job that ends a game whose pause ran out. */
+export const GAME_PAUSE_JOB = 'game-pause';
+
+// One job per deadline: adding it again changes nothing, and a deadline that
+// moves (a pause, a new absence) gets its own job. BullMQ refuses ":" in ids.
+export const roundEndJobId = (roundId: string, endsAt: Date) =>
+  `${ROUND_END_JOB}-${roundId}-${endsAt.getTime()}`;
+export const explainerAwayJobId = (roundId: string, until: Date) =>
+  `${EXPLAINER_AWAY_JOB}-${roundId}-${until.getTime()}`;
+export const gamePauseJobId = (gameId: string, until: Date) =>
+  `${GAME_PAUSE_JOB}-${gameId}-${until.getTime()}`;
+
+/** How long the explainer of an open round has to come back (game rules, section 13). */
+export const EXPLAINER_AWAY_SECONDS = 20;
+/** How long a game waits for a team to have two connected players again (game rules, section 13). */
+export const GAME_PAUSE_SECONDS = 180;
