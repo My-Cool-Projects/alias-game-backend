@@ -5,26 +5,68 @@ import { DataSource, type EntityManager } from 'typeorm';
 
 import { notInRoom } from '../rooms/rooms.errors.js';
 import { RoomsService } from '../rooms/rooms.service.js';
-import type { TeamNumber } from '../rooms/rooms.types.js';
+import type { RoomRules, TeamNumber } from '../rooms/rooms.types.js';
+import { isCorrectAnswer } from '../words/answer.js';
 import { GamePoolService } from '../words/game-pool.service.js';
 import type { PoolWord } from '../words/words.types.js';
-import { gameNotRunning, notExplainer, noWords, roundNotReady } from './game.errors.js';
-import { GameRepository } from './game.repository.js';
+import { decideAfterRound, decideWithoutWords } from './game-end.js';
+import type { GamePlayer } from './game-player.entity.js';
+import type { GameTeam } from './game-team.entity.js';
+import type { Game } from './game.entity.js';
+import {
+  gameNotRunning,
+  notExplainer,
+  notGuesser,
+  notYourTurn,
+  noWords,
+  roundNotActive,
+  roundNotReady,
+  skipLimit,
+} from './game.errors.js';
+import { GameRepository, type RoundWordText } from './game.repository.js';
 import type {
   GameChange,
+  GameEnded,
   GameState,
   RoundEnded,
+  RoundEvent,
   RoundStarted,
+  ScoreUpdated,
+  TeamValues,
   WordAssigned,
 } from './game.types.js';
 import { RoundTimers } from './round-timers.js';
+import type { Round } from './round.entity.js';
+import { applyRoundEvent, canSkip } from './scoring.js';
 import { otherTeam, pickExplainer, pickFirstTeam } from './turns.js';
 
+/** A running round under the game's lock: what an answer or a skip needs. */
+interface ActiveRound {
+  code: string;
+  game: Game;
+  round: Round;
+  /** The team whose turn it is: the explainer's. */
+  teamNo: TeamNumber;
+  players: GamePlayer[];
+}
+
+/** A committed change of a game, and what is left to do after the commit. */
+interface Outcome {
+  change: GameChange;
+  /** A word to put back at the end of the pool. */
+  putBack?: PoolWord;
+}
+
 /**
- * The game of a room: its start, its rounds, and its state as players see it.
- * The state lives in PostgreSQL (technical spec, A7); Redis holds only the
- * word pool and the round timers. Every change runs in one transaction under
- * the lock of the game's row, and bumps `games.version`.
+ * The game of a room: its start, its rounds, answers and skips, its end, and
+ * its state as players see it. The state lives in PostgreSQL (technical
+ * spec, A7); Redis holds only the word pool and the round timers. Every change
+ * runs in one transaction under the lock of the game's row, and bumps
+ * `games.version`.
+ *
+ * Words drawn from the pool inside a transaction go back if it fails. Words
+ * that go back after a change go back after its commit: one put back twice
+ * could come up again after it is guessed, so a failure loses it instead.
  */
 @Injectable()
 export class GameService {
@@ -71,10 +113,7 @@ export class GameService {
    * running round changes nothing.
    */
   async startRound(userId: string, code: string): Promise<void> {
-    if ((await this.rooms.findCodeOfUser(userId)) !== code) throw notInRoom();
-    const game = await this.games.findRunningByCode(code);
-    if (!game) throw gameNotRunning();
-    // Drawn from Redis inside the transaction: put back if it fails.
+    const game = await this.runningGameOf(userId, code);
     const held: { word?: PoolWord } = {};
     let started: { round: RoundStarted; word: WordAssigned } | null;
     try {
@@ -86,8 +125,8 @@ export class GameService {
         if (round.status === 'active') return null;
         if (round.status !== 'ready') throw roundNotReady();
 
-        // Words go back to the pool, so it empties only when all are guessed,
-        // which ends the game first (#48).
+        // A round ends with its word back in the pool, and the last word
+        // guessed or skipped ends the game: a ready round always finds one.
         const word = await this.pool.draw(game.roomId);
         if (!word) throw new Error(`The word pool of room ${code} is empty`);
         held.word = word;
@@ -101,12 +140,11 @@ export class GameService {
         // Before the commit: a failed commit leaves a timer that finds the round not active.
         await this.timers.scheduleEnd(round.id, endsAt);
         const players = await this.games.findPlayersIn(manager, game.id);
-        const teamNo = players.find((player) => player.userId === userId)!.teamNo as TeamNumber;
         return {
           round: {
             code,
             number: round.number,
-            teamNo,
+            teamNo: teamOfExplainer(players, round),
             explainerId: userId,
             startedAt,
             endsAt,
@@ -128,11 +166,73 @@ export class GameService {
   }
 
   /**
+   * A guesser of the explaining team answers (chat:message, sprint 4). A wrong
+   * answer changes nothing. A right one, the first the server takes, scores
+   * for the team (the streak bonus included) and shows the explainer the next
+   * word; when no word is left, the game ends at once by score.
+   */
+  async answer(userId: string, code: string, text: string): Promise<void> {
+    await this.changeActiveRound(userId, code, async (manager, active, held) => {
+      if (userId === active.round.explainerId) throw notGuesser();
+      const player = active.players.find((candidate) => candidate.userId === userId);
+      if (player?.teamNo !== active.teamNo || player.leftAt !== null) throw notYourTurn();
+      const shown = await this.games.findPendingWord(manager, active.round.id);
+      if (!shown || !isCorrectAnswer(text, shown.textNorm)) return null;
+
+      await this.games.resolveWord(manager, shown.id, 'guessed', userId);
+      const scoreUpdated = await this.score(manager, active, shown.id, 'guessed');
+      return {
+        change: {
+          code,
+          wordGuessed: { code, number: active.round.number, text: shown.text, guessedBy: userId },
+          scoreUpdated,
+          ...(await this.nextWord(manager, active, held)),
+        },
+      };
+    });
+  }
+
+  /**
+   * The explainer skips the word, within the room's skip limit: the team loses
+   * the skip penalty (never below 0), the streak starts again, and the next
+   * word comes up. The skipped word goes to the end of the pool; when it is
+   * the only one left, the skip still counts and the game ends at once by
+   * score (decision of 28.12.2026).
+   */
+  async skip(userId: string, code: string): Promise<void> {
+    await this.changeActiveRound(userId, code, async (manager, active, held) => {
+      if (userId !== active.round.explainerId) throw notExplainer();
+      if (!canSkip(active.round.skipsUsed, rulesOf(active.game))) throw skipLimit();
+      const shown = await this.games.findPendingWord(manager, active.round.id);
+      // An active round always shows a word.
+      if (!shown) throw new Error(`Round ${active.round.id} shows no word`);
+
+      await this.games.resolveWord(manager, shown.id, 'skipped');
+      const scoreUpdated = await this.score(manager, active, shown.id, 'skip');
+      // Drawn before the skipped word goes back: with no other word, the game ends.
+      const next = await this.nextWord(manager, active, held);
+      const skipsUsed = active.round.skipsUsed + 1;
+      return {
+        change: {
+          code,
+          wordSkipped: { code, number: active.round.number, skipsUsed },
+          scoreUpdated,
+          ...next,
+        },
+        // A finished game's pool is dropped.
+        ...(!next.gameEnded && { putBack: toPoolWord(shown) }),
+      };
+    });
+  }
+
+  /**
    * Ends the round at its deadline (the round-end timer): the word on the
-   * screen expires and goes back to the pool, and the other team's next round
-   * is ready at once, with its explainer; the room gets the summary. Only an
-   * active round past its deadline by the database's clock ends: an earlier
-   * call gives the deadline to wait for, and a later one changes nothing.
+   * screen expires and goes back to the pool. The game ends when the circle is
+   * complete and a team reached the target score with the scores apart;
+   * otherwise the other team's next round is ready at once, with its
+   * explainer. The room gets the summary. Only an active round past its
+   * deadline by the database's clock ends: an earlier call gives the deadline
+   * to wait for, and a later one changes nothing.
    */
   async endRound(roundId: string): Promise<{ notBefore?: Date }> {
     const ended = await this.dataSource.transaction(async (manager) => {
@@ -148,40 +248,36 @@ export class GameService {
       const expiredId = await this.games.resolvePendingWord(manager, round.id, 'expired');
       await this.games.finishRound(manager, round.id);
       const players = await this.games.findPlayersIn(manager, game.id);
-      const teamNo = players.find((player) => player.userId === round.explainerId)!
-        .teamNo as TeamNumber;
+      const teamNo = teamOfExplainer(players, round);
+      const room = await this.games.findRoom(manager, game.roomId);
+      const words = await this.games.findRoundWords(manager, round.id);
+      const roundEnded = await this.summarize(manager, room.code, round, teamNo, words);
+
+      const end = decideAfterRound(
+        scoresOf(await this.games.findTeamsIn(manager, game.id)),
+        await this.games.countTeamTurns(manager, game.id),
+        room.targetScore,
+      );
+      if (end.over) {
+        const gameEnded = await this.finish(manager, game.id, game.roomId, room.code, {
+          reason: 'score',
+          winnerTeam: end.winnerTeam,
+        });
+        const outcome: Outcome = { change: { code: room.code, roundEnded, gameEnded } };
+        return { roomId: game.roomId, outcome };
+      }
       await this.prepareRound(manager, game.id, round.number + 1, otherTeam(teamNo));
       await this.games.bumpVersion(manager, game.id);
-
-      const words = await this.games.findRoundWords(manager, round.id);
-      const code = await this.games.findRoomCode(manager, game.roomId);
-      const summary: RoundEnded = {
-        code,
-        number: round.number,
-        teamNo,
-        explainerId: round.explainerId,
-        words: words.map(({ text, result }) => ({
-          text,
-          result: result as RoundEnded['words'][number]['result'],
-        })),
-        points: await this.games.sumRoundPoints(manager, round.id),
-      };
       const expired = words.find((word) => word.wordId === expiredId);
-      return { summary, roomId: game.roomId, expired };
+      const outcome: Outcome = {
+        change: { code: room.code, roundEnded },
+        ...(expired && { putBack: toPoolWord(expired) }),
+      };
+      return { roomId: game.roomId, outcome };
     });
     if (!ended) return {};
     if ('notBefore' in ended) return { notBefore: ended.notBefore };
-
-    // After the commit: a word put back twice could come up again after it is guessed.
-    const { summary, roomId, expired } = ended;
-    if (expired) {
-      await this.putBack(roomId, {
-        id: expired.wordId,
-        text: expired.text,
-        textNorm: expired.textNorm,
-      });
-    }
-    this.changes.next({ code: summary.code, roundEnded: summary });
+    await this.afterCommit(ended.roomId, ended.outcome);
     return {};
   }
 
@@ -192,6 +288,204 @@ export class GameService {
     const shown = await this.games.findShownWord(game.id);
     if (shown?.explainerId !== userId) return null;
     return { code, number: shown.number, text: shown.text };
+  }
+
+  /** The running game of the room with this code, as players see it; null when none runs. */
+  async findState(code: string): Promise<GameState | null> {
+    const game = await this.games.findRunningByCode(code);
+    if (!game) return null;
+    const [teams, players, round] = await Promise.all([
+      this.games.findTeams(game.id),
+      this.games.findPlayers(game.id),
+      this.games.findOpenRound(game.id),
+    ]);
+    return {
+      code,
+      version: game.version,
+      status: game.status,
+      winnerTeam: game.winnerTeam as TeamNumber | null,
+      startedAt: game.startedAt,
+      finishedAt: game.finishedAt,
+      teams: teamsOf(teams),
+      players: players.map(({ userId, teamNo, leftAt }) => ({
+        userId,
+        teamNo: teamNo as TeamNumber,
+        left: leftAt !== null,
+      })),
+      round: round && {
+        number: round.number,
+        teamNo: teamOfExplainer(players, round),
+        explainerId: round.explainerId,
+        status: round.status,
+        startedAt: round.startedAt,
+        endsAt: round.endsAt,
+        remainingMs: round.remainingMs,
+        skipsUsed: round.skipsUsed,
+      },
+      serverTime: new Date(),
+    };
+  }
+
+  /** The running game of the room with this code, for a player of the room. */
+  private async runningGameOf(userId: string, code: string): Promise<Game> {
+    if ((await this.rooms.findCodeOfUser(userId)) !== code) throw notInRoom();
+    const game = await this.games.findRunningByCode(code);
+    if (!game) throw gameNotRunning();
+    return game;
+  }
+
+  /**
+   * Runs a change of the room's active round (an answer, a skip) in one
+   * transaction under the game's lock: the round must be active and before its
+   * deadline by the database's clock, so a late answer is refused. The change
+   * gives null when it changes nothing.
+   */
+  private async changeActiveRound(
+    userId: string,
+    code: string,
+    change: (
+      manager: EntityManager,
+      active: ActiveRound,
+      held: { word?: PoolWord },
+    ) => Promise<Outcome | null>,
+  ): Promise<void> {
+    const game = await this.runningGameOf(userId, code);
+    const held: { word?: PoolWord } = {};
+    let outcome: Outcome | null;
+    try {
+      outcome = await this.dataSource.transaction(async (manager) => {
+        if (!(await this.games.lockRunning(manager, game.id))) throw gameNotRunning();
+        const round = await this.games.findOpenRoundIn(manager, game.id);
+        if (
+          round?.status !== 'active' ||
+          !round.endsAt ||
+          round.endsAt <= (await this.games.now(manager))
+        ) {
+          throw roundNotActive();
+        }
+        const players = await this.games.findPlayersIn(manager, game.id);
+        const teamNo = teamOfExplainer(players, round);
+        return await change(manager, { code, game, round, teamNo, players }, held);
+      });
+    } catch (error) {
+      if (held.word) await this.putBack(game.roomId, held.word);
+      throw error;
+    }
+    if (outcome) await this.afterCommit(game.roomId, outcome);
+  }
+
+  /** Applies a round event to the team's score and the round's counters; the new scores. */
+  private async score(
+    manager: EntityManager,
+    { code, game, round, teamNo }: ActiveRound,
+    roundWordId: string,
+    event: RoundEvent,
+  ): Promise<ScoreUpdated> {
+    const teams = await this.games.findTeamsIn(manager, game.id);
+    const team = teams.find((candidate) => candidate.teamNo === teamNo)!;
+    const outcome = applyRoundEvent(
+      {
+        score: team.score,
+        streak: round.streak,
+        streakBonusGiven: await this.games.hasStreakBonus(manager, round.id),
+      },
+      event,
+      rulesOf(game),
+    );
+    await this.games.setScore(manager, game.id, teamNo, outcome.score);
+    await this.games.insertScoreEvents(
+      manager,
+      { gameId: game.id, teamNo, roundId: round.id, roundWordId },
+      outcome.changes,
+    );
+    await this.games.updateRoundCounters(manager, round.id, {
+      streak: outcome.streak,
+      ...(event === 'skip' && { skipsUsed: round.skipsUsed + 1 }),
+    });
+    team.score = outcome.score;
+    return { code, teams: teamsOf(teams) };
+  }
+
+  /**
+   * Shows the explainer the next word, or, when none is left, ends the round
+   * and the game at once by score (decision of 27.12.2026). Bumps the game's
+   * version either way.
+   */
+  private async nextWord(
+    manager: EntityManager,
+    { code, game, round, teamNo }: ActiveRound,
+    held: { word?: PoolWord },
+  ): Promise<Pick<GameChange, 'word' | 'roundEnded' | 'gameEnded'>> {
+    const word = await this.pool.draw(game.roomId);
+    if (!word) {
+      await this.games.finishRound(manager, round.id);
+      const words = await this.games.findRoundWords(manager, round.id);
+      const roundEnded = await this.summarize(manager, code, round, teamNo, words);
+      const end = decideWithoutWords(scoresOf(await this.games.findTeamsIn(manager, game.id)));
+      const gameEnded = await this.finish(manager, game.id, game.roomId, code, {
+        reason: 'noWords',
+        winnerTeam: end.over ? end.winnerTeam : null,
+      });
+      return { roundEnded, gameEnded };
+    }
+    held.word = word;
+    await this.games.showWord(manager, round.id, word.id);
+    await this.games.bumpVersion(manager, game.id);
+    return {
+      word: {
+        userId: round.explainerId,
+        assigned: { code, number: round.number, text: word.text },
+      },
+    };
+  }
+
+  /**
+   * The game has its result: it is finished, and the room is back in its
+   * lobby with the same players and teams (decision of 28.12.2026).
+   */
+  private async finish(
+    manager: EntityManager,
+    gameId: string,
+    roomId: string,
+    code: string,
+    result: Pick<GameEnded, 'reason' | 'winnerTeam'>,
+  ): Promise<GameEnded> {
+    await this.games.finishGame(manager, gameId, result.winnerTeam);
+    await this.games.bumpVersion(manager, gameId);
+    await this.rooms.returnToLobby(manager, roomId);
+    const teams = teamsOf(await this.games.findTeamsIn(manager, gameId));
+    return { code, ...result, teams };
+  }
+
+  /** The summary of a round that just ended. */
+  private async summarize(
+    manager: EntityManager,
+    code: string,
+    round: Round,
+    teamNo: TeamNumber,
+    words: readonly RoundWordText[],
+  ): Promise<RoundEnded> {
+    return {
+      code,
+      number: round.number,
+      teamNo,
+      explainerId: round.explainerId,
+      words: words.map(({ text, result }) => ({
+        text,
+        result: result as RoundEnded['words'][number]['result'],
+      })),
+      points: await this.games.sumRoundPoints(manager, round.id),
+    };
+  }
+
+  /** After the commit: the word back to the pool, a finished game's pool and room, the events. */
+  private async afterCommit(roomId: string, { change, putBack }: Outcome): Promise<void> {
+    if (putBack) await this.putBack(roomId, putBack);
+    if (change.gameEnded) {
+      await this.clearPool(roomId);
+      this.rooms.announce(change.code);
+    }
+    this.changes.next(change);
   }
 
   /**
@@ -227,40 +521,34 @@ export class GameService {
     }
   }
 
-  /** The running game of the room with this code, as players see it; null when none runs. */
-  async findState(code: string): Promise<GameState | null> {
-    const game = await this.games.findRunningByCode(code);
-    if (!game) return null;
-    const [teams, players, round] = await Promise.all([
-      this.games.findTeams(game.id),
-      this.games.findPlayers(game.id),
-      this.games.findOpenRound(game.id),
-    ]);
-    const teamOf = new Map(players.map((player) => [player.userId, player.teamNo as TeamNumber]));
-    return {
-      code,
-      version: game.version,
-      status: game.status,
-      winnerTeam: game.winnerTeam as TeamNumber | null,
-      startedAt: game.startedAt,
-      finishedAt: game.finishedAt,
-      teams: teams.map(({ teamNo, score }) => ({ teamNo: teamNo as TeamNumber, score })),
-      players: players.map(({ userId, teamNo, leftAt }) => ({
-        userId,
-        teamNo: teamNo as TeamNumber,
-        left: leftAt !== null,
-      })),
-      round: round && {
-        number: round.number,
-        teamNo: teamOf.get(round.explainerId)!,
-        explainerId: round.explainerId,
-        status: round.status,
-        startedAt: round.startedAt,
-        endsAt: round.endsAt,
-        remainingMs: round.remainingMs,
-        skipsUsed: round.skipsUsed,
-      },
-      serverTime: new Date(),
-    };
+  /** Drops a finished game's pool; the next game fills it anew. */
+  private async clearPool(roomId: string): Promise<void> {
+    try {
+      await this.pool.clear(roomId);
+    } catch (error) {
+      this.logger.error(`Could not drop the word pool of room ${roomId}`, error);
+    }
   }
+}
+
+function teamOfExplainer(players: readonly GamePlayer[], round: Round): TeamNumber {
+  return players.find((player) => player.userId === round.explainerId)!.teamNo as TeamNumber;
+}
+
+function teamsOf(teams: readonly GameTeam[]): { teamNo: TeamNumber; score: number }[] {
+  return teams.map(({ teamNo, score }) => ({ teamNo: teamNo as TeamNumber, score }));
+}
+
+function scoresOf(teams: readonly GameTeam[]): TeamValues {
+  const scores = { 1: 0, 2: 0 };
+  for (const { teamNo, score } of teams) scores[teamNo as TeamNumber] = score;
+  return scores;
+}
+
+function rulesOf(game: Game): RoomRules {
+  return game.room!.rules;
+}
+
+function toPoolWord({ wordId, text, textNorm }: RoundWordText): PoolWord {
+  return { id: wordId, text, textNorm };
 }

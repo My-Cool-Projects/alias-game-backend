@@ -171,7 +171,8 @@ right after and get no more of its events; the other players get
 
 The running game of the room, as its players see it: never the word. The
 room's sockets get it after every change of the game (from `game:start` on),
-and a player's socket on `room:sync` while a game runs.
+and a player's socket on `room:sync` while a game runs. When the game ends,
+`game:ended` comes in its place: a finished game has no `game:state`.
 
 ```ts
 {
@@ -231,7 +232,8 @@ against `serverTime`, not the client's clock.
 ### `word:assigned`
 
 The word to explain. Only the explainer's sockets get it: when the round
-starts, and on `room:sync` while they explain.
+starts, when the next word comes up (after a guess or a skip), and on
+`room:sync` while they explain.
 Keep it in memory only.
 
 ```ts
@@ -266,6 +268,77 @@ next explainer starts.
 ```
 
 A word that was not guessed goes back to the deck and may come up again.
+`round:ended` also comes when the game ends mid-round because no word is
+left (see `game:ended`).
+
+### `word:guessed`
+
+A guesser named the word; the guessed word never comes back in this game.
+Every player of the room gets it, then `score:updated`, and the explainer the
+next `word:assigned`.
+
+```ts
+{
+  code: string;
+  number: number; // the round
+  text: string;
+  guessedBy: string; // userId
+}
+```
+
+### `word:skipped`
+
+The explainer skipped the word. It does not say which: the word goes back to
+the end of the deck. Then `score:updated`, and the explainer's next
+`word:assigned`.
+
+```ts
+{
+  code: string;
+  number: number;
+  skipsUsed: number; // in this round, of the room's skipLimit
+}
+```
+
+### `score:updated`
+
+The teams' scores after a guess or a skip. A score never falls below 0.
+
+```ts
+{
+  code: string;
+  teams: {
+    teamNo: 1 | 2;
+    score: number;
+  }
+  [];
+}
+```
+
+### `game:ended`
+
+The game ended, and the room is back in its lobby with the same players and
+teams: every player gets `room:state` with `status: 'lobby'`, and no more
+`game:state`. The host may start a new game, which gets every word again.
+
+```ts
+{
+  code: string;
+  reason: 'score' | 'noWords';
+  winnerTeam: 1 | 2 | null; // null: a draw
+  teams: {
+    teamNo: 1 | 2;
+    score: number;
+  }
+  [];
+}
+```
+
+- `score`: after a round, when both teams played as many rounds and a team
+  has reached the target score with the scores apart. On a tie the teams play
+  another full circle.
+- `noWords`: at once, mid-round, when the last word was guessed or skipped;
+  `round:ended` comes first. Equal scores are a draw.
 
 ### `session:revoked`
 
@@ -485,3 +558,56 @@ The room gets `round:started` and `game:state`; the explainer gets
 | `NOT_EXPLAINER`     | The user is not the explainer of the open round. |
 | `ROUND_NOT_READY`   | The round is not waiting for its start (paused). |
 | `VALIDATION_FAILED` | `code` is not a room code.                       |
+
+### `chat:message`
+
+In sprint 4: an answer of a guesser of the explaining team (sprint 5 opens
+the chat to the explainer's hints and the lobby). The answer must name the
+whole word; case, spaces and punctuation at the ends are ignored, nothing
+else is (game rules, section 8). The first right answer the server takes
+counts.
+
+```ts
+{
+  code: string;
+  text: string; // 1–64 characters, at most 5 words
+}
+```
+
+A right answer: the room gets `word:guessed` and `score:updated`, the
+explainer the next word. A wrong one is acknowledged and changes nothing; it
+reaches the room with the chat in sprint 5.
+
+| `code`              | When                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `NOT_IN_ROOM`       | The user is not a player of this room.                                                                                   |
+| `GAME_NOT_RUNNING`  | The room plays no game.                                                                                                  |
+| `ROUND_NOT_ACTIVE`  | No round runs: ready, paused, or past its deadline by the server's clock.                                                |
+| `NOT_GUESSER`       | The user explains this round.                                                                                            |
+| `NOT_YOUR_TURN`     | The user is in the other team.                                                                                           |
+| `VALIDATION_FAILED` | `text` is empty (`MUST_NOT_BE_EMPTY`), longer than 64 (`MAX_STRING_LENGTH_64`), or of more than 5 words (`MAX_WORDS_5`). |
+
+### `word:skip`
+
+The explainer skips the word, within the room's `skipLimit` per round. The
+team loses `skipPenalty` (never below 0), the streak starts again, and the
+skipped word goes to the end of the deck.
+
+```ts
+{
+  code: string;
+}
+```
+
+The room gets `word:skipped` and `score:updated`, the explainer the next word.
+When the skipped word is the only one left, the skip counts and the game ends
+at once (`game:ended`, `noWords`).
+
+| `code`              | When                                       |
+| ------------------- | ------------------------------------------ |
+| `NOT_IN_ROOM`       | The user is not a player of this room.     |
+| `GAME_NOT_RUNNING`  | The room plays no game.                    |
+| `ROUND_NOT_ACTIVE`  | No round runs, or its deadline has passed. |
+| `NOT_EXPLAINER`     | The user does not explain this round.      |
+| `SKIP_LIMIT`        | The round's skips are used.                |
+| `VALIDATION_FAILED` | `code` is not a room code.                 |

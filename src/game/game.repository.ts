@@ -5,12 +5,12 @@ import { In, Repository, type EntityManager } from 'typeorm';
 
 import { Room } from '../rooms/room.entity.js';
 import { TEAM_NUMBERS } from '../rooms/rooms.constants.js';
-import type { StartingPlayer } from '../rooms/rooms.types.js';
+import type { StartingPlayer, TeamNumber } from '../rooms/rooms.types.js';
 import { GamePlayer } from './game-player.entity.js';
 import { GameTeam } from './game-team.entity.js';
 import { OPEN_ROUND_STATUSES, RUNNING_GAME_STATUSES } from './game.constants.js';
 import { Game } from './game.entity.js';
-import type { RoundWordResult } from './game.types.js';
+import type { RoundWordResult, ScoreChange, TeamValues } from './game.types.js';
 import { RoundWord } from './round-word.entity.js';
 import { Round } from './round.entity.js';
 import { ScoreEvent } from './score-event.entity.js';
@@ -79,7 +79,9 @@ export class GameRepository {
     return await this.games.findOne({
       where: { room: { code }, status: In([...RUNNING_GAME_STATUSES]) },
       relations: { room: true },
-      select: { room: { id: true, code: true, roundSeconds: true } },
+      select: {
+        room: { id: true, code: true, roundSeconds: true, targetScore: true, rules: true },
+      },
     });
   }
 
@@ -95,13 +97,15 @@ export class GameRepository {
     });
   }
 
-  /** The code of the game's room. */
-  async findRoomCode(manager: EntityManager, roomId: string): Promise<string> {
-    const room = await manager.getRepository(Room).findOneOrFail({
-      select: { id: true, code: true },
+  /** The code and the target score of the game's room. */
+  async findRoom(
+    manager: EntityManager,
+    roomId: string,
+  ): Promise<{ code: string; targetScore: number }> {
+    return await manager.getRepository(Room).findOneOrFail({
+      select: { id: true, code: true, targetScore: true },
       where: { id: roomId },
     });
-    return room.code;
   }
 
   /** Marks a change players see; in the transaction of the change. */
@@ -168,6 +172,108 @@ export class GameRepository {
       [roundId, result],
     )) as [{ wordId: number }[], number];
     return rows[0]?.wordId ?? null;
+  }
+
+  /** The word on the round's screen, with its text; null when none is pending. */
+  async findPendingWord(manager: EntityManager, roundId: string): Promise<RoundWordText | null> {
+    const shown = await manager.getRepository(RoundWord).findOne({
+      where: { roundId, result: 'pending' },
+      relations: { word: true },
+    });
+    return (
+      shown && {
+        id: shown.id,
+        wordId: shown.wordId,
+        result: shown.result,
+        text: shown.word!.text,
+        textNorm: shown.word!.textNorm,
+      }
+    );
+  }
+
+  /** Resolves a shown word: guessed (by whom) or skipped. */
+  async resolveWord(
+    manager: EntityManager,
+    roundWordId: string,
+    result: 'guessed' | 'skipped',
+    guessedBy: string | null = null,
+  ): Promise<void> {
+    await manager
+      .getRepository(RoundWord)
+      .update({ id: roundWordId }, { result, guessedBy, resolvedAt: () => 'now()' });
+  }
+
+  async findTeamsIn(manager: EntityManager, gameId: string): Promise<GameTeam[]> {
+    return await manager
+      .getRepository(GameTeam)
+      .find({ where: { gameId }, order: { teamNo: 'ASC' } });
+  }
+
+  async setScore(
+    manager: EntityManager,
+    gameId: string,
+    teamNo: TeamNumber,
+    score: number,
+  ): Promise<void> {
+    await manager.getRepository(GameTeam).update({ gameId, teamNo }, { score });
+  }
+
+  /** Records the score changes of a word, in order. */
+  async insertScoreEvents(
+    manager: EntityManager,
+    event: { gameId: string; teamNo: TeamNumber; roundId: string; roundWordId: string },
+    changes: readonly ScoreChange[],
+  ): Promise<void> {
+    if (changes.length === 0) return;
+    await manager
+      .getRepository(ScoreEvent)
+      .insert(changes.map(({ reason, delta }) => ({ ...event, reason, delta })));
+  }
+
+  /** Whether the round gave its streak bonus already. */
+  async hasStreakBonus(manager: EntityManager, roundId: string): Promise<boolean> {
+    return await manager
+      .getRepository(ScoreEvent)
+      .exists({ where: { roundId, reason: 'streakBonus' } });
+  }
+
+  async updateRoundCounters(
+    manager: EntityManager,
+    roundId: string,
+    counters: { streak: number; skipsUsed?: number },
+  ): Promise<void> {
+    await manager.getRepository(Round).update({ id: roundId }, counters);
+  }
+
+  /** The rounds each team played, any status: the turns of the circle. */
+  async countTeamTurns(manager: EntityManager, gameId: string): Promise<TeamValues> {
+    const rows = await manager
+      .getRepository(Round)
+      .createQueryBuilder('round')
+      .innerJoin(
+        GamePlayer,
+        'player',
+        'player.gameId = round.gameId AND player.userId = round.explainerId',
+      )
+      .select('player.teamNo', 'teamNo')
+      .addSelect('COUNT(*)', 'turns')
+      .where('round.gameId = :gameId', { gameId })
+      .groupBy('player.teamNo')
+      .getRawMany<{ teamNo: number; turns: string }>();
+    const turns = { 1: 0, 2: 0 };
+    for (const { teamNo, turns: count } of rows) turns[teamNo as TeamNumber] = Number(count);
+    return turns;
+  }
+
+  /** The game has its result; null winner is a draw. */
+  async finishGame(
+    manager: EntityManager,
+    gameId: string,
+    winnerTeam: TeamNumber | null,
+  ): Promise<void> {
+    await manager
+      .getRepository(Game)
+      .update({ id: gameId }, { status: 'finished', winnerTeam, finishedAt: () => 'now()' });
   }
 
   /** The words of the round with their text, in the order they were shown. */
