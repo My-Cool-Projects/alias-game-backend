@@ -1,5 +1,11 @@
 import type { SocketSession } from '../auth/auth.types.js';
 import type { RoomPlayerView, RoomView } from '../rooms/rooms.types.js';
+import type {
+  GAME_STATUSES,
+  ROUND_STATUSES,
+  ROUND_WORD_RESULTS,
+  SCORE_REASONS,
+} from './game.constants.js';
 
 /**
  * The acknowledgement of every client event: `{ ok: true }`, or the refusal
@@ -39,3 +45,8 @@ export interface GameSocketData {
   /** Set at the handshake (GameGateway): the session the socket belongs to. */
   session?: SocketSession;
 }
+
+export type GameStatus = (typeof GAME_STATUSES)[number];
+export type RoundStatus = (typeof ROUND_STATUSES)[number];
+export type RoundWordResult = (typeof ROUND_WORD_RESULTS)[number];
+export type ScoreReason = (typeof SCORE_REASONS)[number];

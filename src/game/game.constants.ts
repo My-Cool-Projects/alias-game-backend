@@ -60,3 +60,13 @@ export const HANDSHAKE_ERRORS = {
   /** A protocolVersion newer than this server's. */
   unsupportedProtocol: 'UNSUPPORTED_PROTOCOL',
 } as const;
+
+// Stored states of a game and its rounds (DB doc, sections 5 and 6).
+/** active: being played; paused: waits for players; finished: has a result; aborted: ended without one. */
+export const GAME_STATUSES = ['active', 'paused', 'finished', 'aborted'] as const;
+/** A round (one team's turn) runs, waits, ended at its deadline, or was cut short. */
+export const ROUND_STATUSES = ['active', 'paused', 'finished', 'aborted'] as const;
+/** What became of a word shown in a round; `expired`: not guessed when the time ran out. */
+export const ROUND_WORD_RESULTS = ['pending', 'guessed', 'skipped', 'expired'] as const;
+/** Why a team's score changed. */
+export const SCORE_REASONS = ['guessed', 'skip', 'streakBonus', 'penalty'] as const;
