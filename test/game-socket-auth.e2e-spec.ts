@@ -16,7 +16,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp, configureWebSockets } from './../src/app.setup.js';
 import { ActiveSessionService } from './../src/auth/active-session.service.js';
 import { GameAckFilter } from './../src/game/game-ack.filter.js';
-import { GAME_NAMESPACE } from './../src/game/game.constants.js';
+import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import type { User } from './../src/users/user.entity.js';
 
@@ -77,12 +77,12 @@ describe('Game socket authentication (e2e)', () => {
     return (body as { accessToken: string }).accessToken;
   };
 
-  const connect = (token?: string, instance = first) => {
+  const connect = (token?: string, instance = first, auth: Record<string, unknown> = {}) => {
     const socket = io(instance.url, {
       transports: ['websocket'],
       reconnection: false,
       forceNew: true,
-      auth: token === undefined ? {} : { token },
+      auth: { ...(token !== undefined && { token }), protocolVersion: PROTOCOL_VERSION, ...auth },
     });
     sockets.push(socket);
     return socket;
@@ -151,6 +151,37 @@ describe('Game socket authentication (e2e)', () => {
       expect(await outcome(connect(token))).toEqual({
         message: 'UNAUTHORIZED',
         data: { code: 'UNAUTHORIZED' },
+      });
+    });
+
+    it('connects with the protocol and any client version', async () => {
+      const socket = connect(await login(), first, { clientVersion: 'web 1.4.0\nforged log line' });
+
+      expect(await outcome(socket)).toBe('connected');
+    });
+
+    it.each([
+      ['without a protocol version', { protocolVersion: undefined }],
+      ['with protocol version 0', { protocolVersion: 0 }],
+      ['with a protocol version as text', { protocolVersion: '1' }],
+      ['with a fractional protocol version', { protocolVersion: 1.5 }],
+    ])('refuses a client %s with connect_error UPDATE_REQUIRED', async (_, auth) => {
+      expect(await outcome(connect(await login(), first, auth))).toEqual({
+        message: 'UPDATE_REQUIRED',
+        data: { code: 'UPDATE_REQUIRED', minProtocolVersion: 1, protocolVersion: 1 },
+      });
+    });
+
+    it('refuses a newer protocol with connect_error UNSUPPORTED_PROTOCOL', async () => {
+      expect(await outcome(connect(await login(), first, { protocolVersion: 2 }))).toEqual({
+        message: 'UNSUPPORTED_PROTOCOL',
+        data: { code: 'UNSUPPORTED_PROTOCOL', minProtocolVersion: 1, protocolVersion: 1 },
+      });
+    });
+
+    it('checks the protocol before the token: an outdated client without a token must update', async () => {
+      expect(await outcome(connect(undefined, first, { protocolVersion: 0 }))).toMatchObject({
+        message: 'UPDATE_REQUIRED',
       });
     });
 

@@ -13,19 +13,37 @@ file in the same pull request.
   refused at the handshake.
 - Only signed-in users connect: `auth.token` is the access token from
   `POST /api/v1/auth/login` or `POST /api/v1/auth/refresh`, without `Bearer `.
+- `auth.protocolVersion` is the version of this contract the client speaks,
+  an integer (see Protocol version). `auth.clientVersion` is optional, a
+  string such as `web 1.4.0`, only logged (the first 64 characters).
 - Messages are at most 16 KiB.
 
 ```ts
-const socket = io(`${API_URL}/v1/game`, { transports: ['websocket'], auth: { token } });
+const socket = io(`${API_URL}/v1/game`, {
+  transports: ['websocket'],
+  auth: { token, protocolVersion: 1, clientVersion: 'web 1.4.0' },
+});
 ```
+
+### Protocol version
+
+The protocol is versioned on its own, apart from the REST `/v1`. This server
+speaks protocol **1** and serves clients from protocol **1** on. The version
+goes up when an event changes in a way older clients cannot handle; the
+server then keeps serving the previous version for at least one frontend
+release, as the release process requires, before raising the minimum. The
+protocol is checked first: an outdated client is told to update before its
+token is looked at.
 
 ### Handshake errors
 
 A refused handshake fires `connect_error` on the client:
 
-| `error.message` | `error.data`               | Meaning                                                                                              | The client                                                                                                                                            |
-| --------------- | -------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UNAUTHORIZED`  | `{ code: 'UNAUTHORIZED' }` | No token, or it is invalid or expired, its session ended or was replaced, or the account is blocked. | Refreshes the access token (`POST /api/v1/auth/refresh`), sets `socket.auth.token` and connects again. If the refresh fails, the user signs in again. |
+| `error.message`        | `error.data`                                    | Meaning                                                                                              | The client                                                                                                                                            |
+| ---------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UNAUTHORIZED`         | `{ code: 'UNAUTHORIZED' }`                      | No token, or it is invalid or expired, its session ended or was replaced, or the account is blocked. | Refreshes the access token (`POST /api/v1/auth/refresh`), sets `socket.auth.token` and connects again. If the refresh fails, the user signs in again. |
+| `UPDATE_REQUIRED`      | `{ code, minProtocolVersion, protocolVersion }` | No `protocolVersion`, not an integer, or older than `minProtocolVersion`.                            | Does not reconnect: shows "update the app" and reloads, between rounds rather than during one.                                                        |
+| `UNSUPPORTED_PROTOCOL` | `{ code, minProtocolVersion, protocolVersion }` | Newer than the server's `protocolVersion` (a client released before the server).                     | Retries later with backoff; a server of its version is being deployed.                                                                                |
 
 A refused origin or transport also ends in `connect_error`, with Socket.IO's
 own message.

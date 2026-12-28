@@ -9,8 +9,11 @@ import { ActiveSessionService } from '../auth/active-session.service.js';
 import type { SessionRevocation, SocketSession } from '../auth/auth.types.js';
 import type { User } from '../users/user.entity.js';
 import {
+  CLIENT_VERSION_MAX_LENGTH,
   GAME_NAMESPACE,
-  HANDSHAKE_UNAUTHORIZED,
+  HANDSHAKE_ERRORS,
+  MIN_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
   SERVER_EVENTS,
   sessionRoom,
   userRoom,
@@ -21,7 +24,8 @@ import type { GameSocketData } from './game.types.js';
  * Real-time game channel. Transport, Origin check and the Redis adapter come
  * from RedisIoAdapter.
  *
- * Only signed-in users connect: the handshake carries the access token
+ * Only signed-in users of a protocol it serves connect: the handshake carries
+ * the protocol version (`auth.protocolVersion`) and the access token
  * (`auth.token`), checked once. Each event is then checked against the
  * session the socket opened with (AccessTokenAuth), and a session that ends
  * closes its sockets on every instance (`session:revoked`, then disconnect).
@@ -52,6 +56,9 @@ export class GameGateway implements OnGatewayInit<Namespace>, OnModuleDestroy {
 
   /** Handshake middleware: undefined lets the socket in, an error refuses it with `connect_error`. */
   private async authenticate(socket: Socket): Promise<ExtendedError | undefined> {
+    // First: an outdated client must update, a new token would not help it.
+    const protocolRefusal = checkProtocol(socket.handshake.auth);
+    if (protocolRefusal) return protocolRefusal;
     try {
       // Never throws: a store outage is logged and gives null, like a bad token.
       const result = await this.wsAuth.authenticateConnection(socket, undefined, {
@@ -66,6 +73,9 @@ export class GameGateway implements OnGatewayInit<Namespace>, OnModuleDestroy {
       // A session that ended between the token check and the join was revoked
       // before this socket was in its rooms: check it once more.
       await this.sessions.assertCurrent(session.userId, sid);
+      this.logger.debug(
+        `User ${session.userId} connected, client ${clientVersionOf(socket.handshake.auth)}`,
+      );
       return undefined;
     } catch {
       return unauthorized();
@@ -82,8 +92,36 @@ export class GameGateway implements OnGatewayInit<Namespace>, OnModuleDestroy {
   }
 }
 
-function unauthorized(): ExtendedError {
-  const error: ExtendedError = new Error(HANDSHAKE_UNAUTHORIZED);
-  error.data = { code: HANDSHAKE_UNAUTHORIZED };
+function refusal(code: string, data: Record<string, unknown> = {}): ExtendedError {
+  const error: ExtendedError = new Error(code);
+  error.data = { code, ...data };
   return error;
+}
+
+function unauthorized(): ExtendedError {
+  return refusal(HANDSHAKE_ERRORS.unauthorized);
+}
+
+/**
+ * Refuses a client whose protocol this server does not serve: none or an
+ * older one than MIN_PROTOCOL_VERSION (UPDATE_REQUIRED), or a newer one than
+ * PROTOCOL_VERSION (UNSUPPORTED_PROTOCOL). The data tells the client the
+ * versions the server serves.
+ */
+function checkProtocol(auth: Record<string, unknown>): ExtendedError | undefined {
+  const version = auth.protocolVersion;
+  const served = { minProtocolVersion: MIN_PROTOCOL_VERSION, protocolVersion: PROTOCOL_VERSION };
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < MIN_PROTOCOL_VERSION) {
+    return refusal(HANDSHAKE_ERRORS.updateRequired, served);
+  }
+  if (version > PROTOCOL_VERSION) return refusal(HANDSHAKE_ERRORS.unsupportedProtocol, served);
+  return undefined;
+}
+
+/** `auth.clientVersion` for the logs: a string, cut short; `unknown` otherwise. */
+function clientVersionOf(auth: Record<string, unknown>): string {
+  const version = auth.clientVersion;
+  return typeof version === 'string' && version.length > 0
+    ? JSON.stringify(version.slice(0, CLIENT_VERSION_MAX_LENGTH))
+    : 'unknown';
 }
