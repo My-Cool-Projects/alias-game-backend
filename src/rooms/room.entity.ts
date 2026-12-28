@@ -92,9 +92,10 @@ export class Room {
   status!: RoomStatus;
 
   /**
-   * Goes up by one with every change players see (a player joins or leaves,
-   * picks a team, the host changes), in the transaction of the change: the
-   * `version` of `room:state`, so clients keep the newest snapshot.
+   * Goes up by one with every change players see (a player joins, leaves or
+   * is removed, picks a team, the host or the settings change), in the
+   * transaction of the change: the `version` of `room:state`, so clients
+   * keep the newest snapshot.
    */
   @Column({ name: 'version', type: 'integer', default: 0 })
   version!: number;

@@ -93,8 +93,8 @@ export class RoomDto {
   createdAt!: Date;
 
   /**
-   * Goes up with every change of the players, their teams or the host; the
-   * same number as in the socket's `room:state`.
+   * Goes up with every change of the players, their teams, the host or the
+   * settings; the same number as in the socket's `room:state`.
    */
   @ApiProperty({ type: 'integer', minimum: 0, example: 3 })
   version!: number;

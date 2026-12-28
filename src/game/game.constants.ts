@@ -23,6 +23,9 @@ export const CLIENT_EVENTS = {
   roomLeave: 'room:leave',
   teamJoin: 'team:join',
   roomSync: 'room:sync',
+  roomSettings: 'room:settings',
+  roomKick: 'room:kick',
+  roomHost: 'room:host',
 } as const;
 
 /** Server-to-client events. */
@@ -33,6 +36,8 @@ export const SERVER_EVENTS = {
   roomState: 'room:state',
   /** A player's first socket connected or last one disconnected. */
   roomPresence: 'room:presence',
+  /** The host removed the user from the room. */
+  roomKicked: 'room:kicked',
 } as const;
 
 /** `connect_error` of a handshake without a valid access token. */

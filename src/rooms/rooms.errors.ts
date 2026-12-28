@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { ROOM_MAX_PLAYERS, ROOMS_ERROR_CODES, TEAM_MAX_PLAYERS } from './rooms.constants.js';
 
@@ -31,4 +31,20 @@ export const notInRoom = () =>
 export const teamFull = () =>
   new ConflictException(`The team has ${TEAM_MAX_PLAYERS} players`, {
     errorCode: ROOMS_ERROR_CODES.teamFull,
+  });
+
+/** A player of the room who is not its host asked for a host right. */
+export const notHost = () =>
+  new ForbiddenException('Only the host may do this', { errorCode: ROOMS_ERROR_CODES.notHost });
+
+/** The player the host named is not in the room. */
+export const playerNotFound = () =>
+  new NotFoundException('No such player in the room', {
+    errorCode: ROOMS_ERROR_CODES.playerNotFound,
+  });
+
+/** The host named themselves: they leave the room instead. */
+export const cannotKickSelf = () =>
+  new ConflictException('The host cannot remove themselves; leave the room instead', {
+    errorCode: ROOMS_ERROR_CODES.cannotKickSelf,
   });

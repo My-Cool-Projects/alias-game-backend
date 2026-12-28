@@ -87,6 +87,17 @@ describe('LobbyGateway', () => {
     ]);
   });
 
+  it('tells a removed player why, before their sockets leave the room', async () => {
+    const { report, calls } = setup();
+
+    await report({ code: ROOM.code, left: 'bob', kicked: true });
+
+    expect(calls.slice(0, 2)).toEqual([
+      { emit: 'room:kicked', to: 'user:bob', except: [], payload: { code: 'K7P2QX9M' } },
+      { leave: 'room:K7P2QX9M', of: 'user:bob' },
+    ]);
+  });
+
   it('sends no snapshot of a room that closed', async () => {
     const { report, calls, rooms } = setup();
 

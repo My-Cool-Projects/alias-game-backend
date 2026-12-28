@@ -55,4 +55,7 @@ export const ROOMS_ERROR_CODES = {
   roomFull: 'ROOM_FULL',
   notInRoom: 'NOT_IN_ROOM',
   teamFull: 'TEAM_FULL',
+  notHost: 'NOT_HOST',
+  playerNotFound: 'PLAYER_NOT_FOUND',
+  cannotKickSelf: 'CANNOT_KICK_SELF',
 } as const;
