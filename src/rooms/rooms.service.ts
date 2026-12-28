@@ -274,6 +274,21 @@ export class RoomsService {
   }
 
   /**
+   * The room's game ended: the room is back in its lobby with the same
+   * players, teams and host, for a new game. In the game's transaction; tell
+   * the players with `announce` after the commit.
+   */
+  async returnToLobby(manager: EntityManager, roomId: string): Promise<void> {
+    await this.rooms.setStatus(manager, roomId, 'lobby');
+    await this.rooms.bumpVersion(manager, roomId);
+  }
+
+  /** Passes a committed change of the room on to its players. */
+  announce(code: string): void {
+    this.changes.next({ code });
+  }
+
+  /**
    * Locks the open room for a host right: the user must be its host, and a
    * game must not be running (host rights end at the start).
    */

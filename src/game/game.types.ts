@@ -154,14 +154,48 @@ export interface RoundEnded {
   points: number;
 }
 
-/** A game changed: its room gets the new `game:state`, and the events of the change. */
+/** `word:guessed`. */
+export interface WordGuessed {
+  code: string;
+  number: number;
+  text: string;
+  guessedBy: string;
+}
+
+/** `word:skipped`: not which word, it goes back to the deck. */
+export interface WordSkipped {
+  code: string;
+  number: number;
+  skipsUsed: number;
+}
+
+/** `score:updated`. */
+export interface ScoreUpdated {
+  code: string;
+  teams: { teamNo: TeamNumber; score: number }[];
+}
+
+/** `game:ended`: by score after a full circle, or at once when the words ran out. */
+export interface GameEnded {
+  code: string;
+  reason: 'score' | 'noWords';
+  /** Null in a draw. */
+  winnerTeam: TeamNumber | null;
+  teams: { teamNo: TeamNumber; score: number }[];
+}
+
+/** A game changed: its room gets the events of the change, then the new `game:state`. */
 export interface GameChange {
   /** The room's code. */
   code: string;
   roundStarted?: RoundStarted;
-  /** The explainer and their word. */
+  wordGuessed?: WordGuessed;
+  wordSkipped?: WordSkipped;
+  scoreUpdated?: ScoreUpdated;
+  /** The explainer and their (next) word. */
   word?: { userId: string; assigned: WordAssigned };
   roundEnded?: RoundEnded;
+  gameEnded?: GameEnded;
 }
 
 /** The data of a round-end job. */

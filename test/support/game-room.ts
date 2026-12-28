@@ -37,7 +37,10 @@ export interface GameRoomKit {
    * A room of the first player, with the players in the teams given (null:
    * no team), and a socket of each, every other one on the second instance.
    */
-  lobby(teams: [Player, TeamChoice][]): Promise<{ code: string; socketOf: Map<string, Socket> }>;
+  lobby(
+    teams: [Player, TeamChoice][],
+    settings?: { targetScore?: number },
+  ): Promise<{ code: string; socketOf: Map<string, Socket> }>;
   /** Disconnects every socket opened so far: after each test. */
   disconnectAll(): void;
   close(): Promise<void>;
@@ -102,10 +105,10 @@ export async function startGameRoom(words: string[]): Promise<GameRoomKit> {
         .expect(200);
       return { id, token: (body as { accessToken: string }).accessToken };
     },
-    async lobby(teams) {
+    async lobby(teams, settings = {}) {
       const host = teams[0]![0];
       const { body } = await rest(host, '/rooms')
-        .send({ language: 'en', themeId, roundSeconds: 60 })
+        .send({ language: 'en', themeId, roundSeconds: 60, ...settings })
         .expect(201);
       const { code } = body as { code: string };
       const socketOf = new Map<string, Socket>();

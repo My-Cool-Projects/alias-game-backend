@@ -28,6 +28,9 @@ export const CLIENT_EVENTS = {
   roomHost: 'room:host',
   gameStart: 'game:start',
   roundStart: 'round:start',
+  wordSkip: 'word:skip',
+  /** In sprint 4 only the answers of the explainer's team (sprint 5: the whole chat). */
+  chatMessage: 'chat:message',
 } as const;
 
 /** Server-to-client events. */
@@ -48,6 +51,14 @@ export const SERVER_EVENTS = {
   wordAssigned: 'word:assigned',
   /** The round's time ran out: its summary. */
   roundEnded: 'round:ended',
+  /** A guesser named the word: it and who guessed it. */
+  wordGuessed: 'word:guessed',
+  /** The explainer skipped the word; not which one, it goes back to the deck. */
+  wordSkipped: 'word:skipped',
+  /** The teams' scores after a change. */
+  scoreUpdated: 'score:updated',
+  /** The game ended: its result. The room is back in its lobby. */
+  gameEnded: 'game:ended',
 } as const;
 
 /**
@@ -95,7 +106,15 @@ export const GAME_ERROR_CODES = {
   gameNotRunning: 'GAME_NOT_RUNNING',
   notExplainer: 'NOT_EXPLAINER',
   roundNotReady: 'ROUND_NOT_READY',
+  roundNotActive: 'ROUND_NOT_ACTIVE',
+  notGuesser: 'NOT_GUESSER',
+  notYourTurn: 'NOT_YOUR_TURN',
+  skipLimit: 'SKIP_LIMIT',
 } as const;
+
+/** Limits of an answer (game rules, section 6). */
+export const ANSWER_MAX_LENGTH = 64;
+export const ANSWER_MAX_WORDS = 5;
 
 /** The BullMQ queue of the game's timers (technical spec, A9). */
 export const ROUND_TIMERS_QUEUE = 'round-timers';

@@ -58,6 +58,8 @@ export enum ValidationErrorCode {
   INVALID_TEAM_NO = 'INVALID_TEAM_NO',
   /** Not a user id (a UUID). */
   INVALID_USER_ID = 'INVALID_USER_ID',
+  /** An answer of more than 5 words (game rules, section 6). */
+  MAX_WORDS_5 = 'MAX_WORDS_5',
   /** No active theme with this id has words in the game language (see GET /themes). */
   THEME_NOT_PLAYABLE = 'THEME_NOT_PLAYABLE',
   /** Not one of en, ru, uk. */

@@ -30,3 +30,23 @@ export const roundNotReady = () =>
   new ConflictException('The round is not ready to start', {
     errorCode: GAME_ERROR_CODES.roundNotReady,
   });
+
+/** No round runs: it is ready, paused or over, or its deadline has passed by the server's clock. */
+export const roundNotActive = () =>
+  new ConflictException('No round is running', { errorCode: GAME_ERROR_CODES.roundNotActive });
+
+/** The explainer cannot answer their own word. */
+export const notGuesser = () =>
+  new ForbiddenException('The explainer cannot answer', { errorCode: GAME_ERROR_CODES.notGuesser });
+
+/** A player of the other team, or one who left the game, wrote during the round. */
+export const notYourTurn = () =>
+  new ForbiddenException("It is not your team's turn", {
+    errorCode: GAME_ERROR_CODES.notYourTurn,
+  });
+
+/** The explainer used the round's skips (the room's skipLimit). */
+export const skipLimit = () =>
+  new ConflictException('No skip is left in this round', {
+    errorCode: GAME_ERROR_CODES.skipLimit,
+  });
