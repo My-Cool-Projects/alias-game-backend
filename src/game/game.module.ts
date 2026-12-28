@@ -6,6 +6,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { RoomsModule } from '../rooms/rooms.module.js';
 import { WordsModule } from '../words/words.module.js';
 import { GamePlayer } from './game-player.entity.js';
+import { GameRecovery } from './game-recovery.service.js';
 import { GameTeam } from './game-team.entity.js';
 import { ROUND_TIMERS_QUEUE } from './game.constants.js';
 import { Game } from './game.entity.js';
@@ -37,6 +38,7 @@ import { ScoreEvent } from './score-event.entity.js';
     PlayGateway,
     GameRepository,
     GameService,
+    GameRecovery,
     RoundTimers,
     RoundTimerProcessor,
   ],

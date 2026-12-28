@@ -186,11 +186,12 @@ export type RoundEndReason = 'timeUp' | 'explainerGone';
 
 /**
  * `game:ended`: by score after a full circle, at once when the words ran out,
- * or without a winner when a pause ran out (abandoned).
+ * or without a winner when a pause ran out (abandoned) or the server was down
+ * too long (interrupted).
  */
 export interface GameEnded {
   code: string;
-  reason: 'score' | 'noWords' | 'abandoned';
+  reason: 'score' | 'noWords' | 'abandoned' | 'interrupted';
   /** Null in a draw. */
   winnerTeam: TeamNumber | null;
   teams: { teamNo: TeamNumber; score: number }[];

@@ -37,6 +37,8 @@ export const CLIENT_EVENTS = {
 export const SERVER_EVENTS = {
   /** The session ended (another sign-in, sign-out, password reset); the socket closes next. */
   sessionRevoked: 'session:revoked',
+  /** This instance is stopping: its sockets close and reconnect to another one. */
+  serverRestarting: 'server:restarting',
   /** The full lobby snapshot, with its version. */
   roomState: 'room:state',
   /** A player's first socket connected or last one disconnected. */
@@ -139,3 +141,18 @@ export const gamePauseJobId = (gameId: string, until: Date) =>
 export const EXPLAINER_AWAY_SECONDS = 20;
 /** How long a game waits for a team to have two connected players again (game rules, section 13). */
 export const GAME_PAUSE_SECONDS = 180;
+
+// Server restarts (game rules, section 13; technical spec, A9).
+/** Each instance writes its clock (ms) here every HEARTBEAT_INTERVAL_MS. */
+export const HEARTBEAT_KEY = 'server:heartbeat';
+export const HEARTBEAT_INTERVAL_MS = 2_000;
+/** Held by the instance that checks the downtime on its start; timers wait for it. */
+export const RECOVERY_LOCK_KEY = 'server:recovery';
+export const RECOVERY_LOCK_MS = 60_000;
+/** A shorter downtime is not made up for. */
+export const DOWNTIME_EXTEND_AFTER_MS = 10_000;
+/** A longer downtime ends the running games without a winner. */
+export const DOWNTIME_ABORT_AFTER_MS = 10 * 60_000;
+/** On shutdown this instance's sockets close this many at a time, so their clients reconnect spread out. */
+export const SHUTDOWN_SOCKET_BATCH = 100;
+export const SHUTDOWN_BATCH_DELAY_MS = 100;
