@@ -70,5 +70,7 @@ import { SessionTokensService } from './session-tokens.service.js';
     RolePolicy,
     EmailRateLimits,
   ],
+  // For the game gateway: which sessions ended, to close their sockets.
+  exports: [ActiveSessionService],
 })
 export class AuthModule {}

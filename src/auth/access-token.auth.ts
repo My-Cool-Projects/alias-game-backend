@@ -1,10 +1,18 @@
-import { AuthenticationRegistry, JwtBearerProvider, type JwtClaims } from '@nestjs/authentication';
-import { Injectable } from '@nestjs/common';
+import {
+  AuthenticationRegistry,
+  JwtBearerProvider,
+  type AuthenticationResult,
+  type JwtClaims,
+} from '@nestjs/authentication';
+import { Injectable, type ExecutionContext } from '@nestjs/common';
+
+import type { Socket } from 'socket.io';
 
 import type { User } from '../users/user.entity.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { canSignIn } from './account-status.js';
 import { ActiveSessionService } from './active-session.service.js';
+import type { SocketSession } from './auth.types.js';
 
 /**
  * `Authorization: Bearer <access token>`: verifies the tokens TokenService
@@ -16,6 +24,10 @@ import { ActiveSessionService } from './active-session.service.js';
  *   out (401 SESSION_ENDED) is refused at once, not when its token expires;
  * - so is a blocked or deleted account (401), and a role change applies to
  *   the next request.
+ *
+ * A socket presents its token once, at the handshake (`auth.token`); its
+ * events are then checked against the session it opened with
+ * (`socket.data.session`), since the token expires while the socket stays open.
  */
 @Injectable()
 export class AccessTokenAuth extends JwtBearerProvider<User> {
@@ -26,6 +38,20 @@ export class AccessTokenAuth extends JwtBearerProvider<User> {
   ) {
     super();
     registry.registerProvider(this);
+  }
+
+  override async authenticate(
+    context: ExecutionContext,
+  ): Promise<AuthenticationResult<User, JwtClaims> | null> {
+    const session =
+      context.getType() === 'ws'
+        ? (context.switchToWs().getClient<Socket>().data as { session?: SocketSession }).session
+        : undefined;
+    if (!session) {
+      return await super.authenticate(context);
+    }
+    const user = await this.validate({ sub: session.userId, sid: session.sid });
+    return user ? { user, session: { sub: session.userId, sid: session.sid } } : null;
   }
 
   protected async validate({ sub, sid }: JwtClaims): Promise<User | null> {
