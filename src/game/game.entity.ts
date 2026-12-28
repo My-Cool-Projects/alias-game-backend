@@ -1,0 +1,71 @@
+import {
+  Check,
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+  type Relation,
+} from 'typeorm';
+
+import { sqlStringList } from '../common/index.js';
+import { Room } from '../rooms/room.entity.js';
+import { TEAM_NUMBERS } from '../rooms/rooms.constants.js';
+import type { TeamNumber } from '../rooms/rooms.types.js';
+import { GameTeam } from './game-team.entity.js';
+import { GAME_STATUSES } from './game.constants.js';
+import type { GameStatus } from './game.types.js';
+
+/**
+ * A game played in a room, from its start to its result. The room plays its
+ * games one after another; its teams and players are copied at the start
+ * (GameTeam, GamePlayer), so the lobby can change while the game runs.
+ */
+@Entity('games')
+// One running game per room.
+@Index('gamesOneRunningUq', ['roomId'], {
+  unique: true,
+  where: `"status" IN ('active', 'paused')`,
+})
+@Check('gamesStatusCheck', `"status" IN (${sqlStringList(GAME_STATUSES)})`)
+@Check('gamesWinnerTeamCheck', `"winnerTeam" IN (${TEAM_NUMBERS.join(', ')})`)
+@Check('gamesVersionCheck', `"version" >= 0`)
+// A game has an end exactly when it is over.
+@Check('gamesFinishedAtCheck', `("status" IN ('finished', 'aborted')) = ("finishedAt" IS NOT NULL)`)
+export class Game {
+  @PrimaryGeneratedColumn('uuid', { name: 'id', primaryKeyConstraintName: 'gamesPk' })
+  id!: string;
+
+  @Column({ name: 'roomId', type: 'uuid' })
+  roomId!: string;
+
+  @ManyToOne(() => Room)
+  @JoinColumn({
+    name: 'roomId',
+    referencedColumnName: 'id',
+    foreignKeyConstraintName: 'gamesRoomFk',
+  })
+  room?: Relation<Room>;
+
+  @Column({ name: 'status', type: 'varchar', length: 10, default: 'active' })
+  status!: GameStatus;
+
+  /** The team that won; NULL while the game runs, and for a draw or an aborted game. */
+  @Column({ name: 'winnerTeam', type: 'smallint', nullable: true })
+  winnerTeam!: TeamNumber | null;
+
+  /** Goes up with every change players see, in its transaction (like `rooms.version`). */
+  @Column({ name: 'version', type: 'integer', default: 0 })
+  version!: number;
+
+  @Column({ name: 'startedAt', type: 'timestamptz', default: () => 'now()' })
+  startedAt!: Date;
+
+  @Column({ name: 'finishedAt', type: 'timestamptz', nullable: true })
+  finishedAt!: Date | null;
+
+  @OneToMany(() => GameTeam, (team) => team.game)
+  teams?: Relation<GameTeam[]>;
+}
