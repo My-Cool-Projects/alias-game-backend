@@ -1,71 +1,29 @@
-import { AddressInfo } from 'node:net';
-
 import { PasswordHasher } from '@nestjs/authentication';
-import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 
-import { AppModule } from './../src/app.module.js';
-import { configureApp, configureWebSockets } from './../src/app.setup.js';
-import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
+import { PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import type { RoomPresence, RoomState } from './../src/game/game.types.js';
 import { LobbyGateway } from './../src/game/lobby.gateway.js';
 import { cleanUp } from './support/database.js';
+import {
+  eventually,
+  send,
+  sleep,
+  startApp,
+  stateWhere,
+  waitFor,
+  type Instance,
+} from './support/game-socket.js';
 
 const PASSWORD = 'correct horse battery';
-
-interface Instance {
-  app: INestApplication;
-  url: string;
-}
 
 interface Player {
   id: string;
   token: string;
-}
-
-async function startApp(hasher: PasswordHasher): Promise<Instance> {
-  const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(PasswordHasher)
-    .useValue(hasher)
-    .compile();
-  const app = moduleFixture.createNestApplication();
-  configureApp(app);
-  await configureWebSockets(app);
-  await app.listen(0, '127.0.0.1');
-  const { port } = app.getHttpServer().address() as AddressInfo;
-  return { app, url: `http://127.0.0.1:${port}${GAME_NAMESPACE}` };
-}
-
-function waitFor<T = unknown>(socket: Socket, event: string): Promise<T> {
-  return new Promise((resolve) => socket.once(event, resolve));
-}
-
-/** The next room:state that satisfies the check; earlier ones are skipped. */
-function stateWhere(socket: Socket, check: (state: RoomState) => boolean): Promise<RoomState> {
-  return new Promise((resolve) => {
-    const listener = (state: RoomState) => {
-      if (!check(state)) return;
-      socket.off('room:state', listener);
-      resolve(state);
-    };
-    socket.on('room:state', listener);
-  });
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Polls until the value satisfies the check: the server finishes a connection after the client sees it. */
-async function eventually<T>(read: () => Promise<T>, check: (value: T) => boolean): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    const value = await read();
-    if (check(value) || attempt === 50) return value;
-    await sleep(20);
-  }
 }
 
 // Lobby events of the game socket: joining and leaving a room, picking a
@@ -126,13 +84,6 @@ describe('Game lobby (e2e)', () => {
     await waitFor(socket, 'connect');
     return socket;
   };
-
-  /** Sends the event and gives its acknowledgement. */
-  const send = (socket: Socket, event: string, data?: unknown) =>
-    new Promise<unknown>((resolve) => {
-      if (data === undefined) socket.emit(event, resolve);
-      else socket.emit(event, data, resolve);
-    });
 
   /** The user ids of the sockets in the room's channel, on every instance. */
   const channelMembers = async (code: string) => {
