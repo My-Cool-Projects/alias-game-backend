@@ -39,6 +39,7 @@ import type { RoomRules, RoomStatus, RoundSeconds } from './rooms.types.js';
 @Check('roomsTargetScoreCheck', `"targetScore" > 0`)
 @Check('roomsRulesCheck', `jsonb_typeof("rules") = 'object'`)
 @Check('roomsStatusCheck', `"status" IN (${sqlStringList(ROOM_STATUSES)})`)
+@Check('roomsVersionCheck', `"version" >= 0`)
 // A room is closed exactly when it has a closing time.
 @Check('roomsClosedAtCheck', `("status" = 'closed') = ("closedAt" IS NOT NULL)`)
 export class Room {
@@ -89,6 +90,14 @@ export class Room {
 
   @Column({ name: 'status', type: 'varchar', length: 10, default: 'lobby' })
   status!: RoomStatus;
+
+  /**
+   * Goes up by one with every change players see (a player joins or leaves,
+   * picks a team, the host changes), in the transaction of the change: the
+   * `version` of `room:state`, so clients keep the newest snapshot.
+   */
+  @Column({ name: 'version', type: 'integer', default: 0 })
+  version!: number;
 
   /** Also the dictionary version the room plays. */
   @CreateDateColumn({ name: 'createdAt', type: 'timestamptz' })
