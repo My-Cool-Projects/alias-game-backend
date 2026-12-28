@@ -34,6 +34,9 @@ export interface NewRoom {
   targetScore: number;
 }
 
+/** What the host changes of a room's settings, in the lobby; at least one field. */
+export type RoomSettingsChanges = Partial<NewRoom>;
+
 /** A player of a room as other players see them. */
 export interface RoomPlayerView {
   userId: string;
@@ -69,8 +72,10 @@ export interface RoomChange {
   code: string;
   /** A player who joined the room. */
   joined?: string;
-  /** A player who left the room. */
+  /** A player who left the room, or was removed from it. */
   left?: string;
+  /** The host removed `left`. */
+  kicked?: true;
   /** The last player left: the room is closed, nobody gets a snapshot. */
   closed?: true;
 }

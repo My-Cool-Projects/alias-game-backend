@@ -7,10 +7,16 @@ import type { Locale } from '../common/index.js';
 import { Word } from '../words/word.entity.js';
 import { RoomPlayer } from './room-player.entity.js';
 import { Room } from './room.entity.js';
-import type { NewRoom, RoomRules, RoomStatus, TeamNumber } from './rooms.types.js';
+import type {
+  NewRoom,
+  RoomRules,
+  RoomSettingsChanges,
+  RoomStatus,
+  TeamNumber,
+} from './rooms.types.js';
 
-/** What a join or a leave needs of the room it locks. */
-export interface LockedRoom {
+/** What a change of the room needs of the row it locks. */
+export interface LockedRoom extends NewRoom {
   id: string;
   ownerId: string;
   status: RoomStatus;
@@ -102,7 +108,15 @@ export class RoomsRepository {
    */
   async lockOpenByCode(manager: EntityManager, code: string): Promise<LockedRoom | null> {
     return await manager.getRepository(Room).findOne({
-      select: { id: true, ownerId: true, status: true },
+      select: {
+        id: true,
+        ownerId: true,
+        status: true,
+        language: true,
+        themeId: true,
+        roundSeconds: true,
+        targetScore: true,
+      },
       where: { code, status: Not<RoomStatus>('closed') },
       lock: { mode: 'pessimistic_write' },
     });
@@ -163,6 +177,14 @@ export class RoomsRepository {
 
   async setOwner(manager: EntityManager, roomId: string, ownerId: string): Promise<void> {
     await manager.getRepository(Room).update({ id: roomId }, { ownerId });
+  }
+
+  async updateSettings(
+    manager: EntityManager,
+    roomId: string,
+    changes: RoomSettingsChanges,
+  ): Promise<void> {
+    await manager.getRepository(Room).update({ id: roomId }, changes);
   }
 
   /** Marks a change players see; in the transaction of the change. */

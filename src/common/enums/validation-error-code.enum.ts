@@ -56,6 +56,8 @@ export enum ValidationErrorCode {
   INVALID_ROUND_SECONDS = 'INVALID_ROUND_SECONDS',
   /** Not one of the teams 1, 2. */
   INVALID_TEAM_NO = 'INVALID_TEAM_NO',
+  /** Not a user id (a UUID). */
+  INVALID_USER_ID = 'INVALID_USER_ID',
   /** No active theme with this id has words in the game language (see GET /themes). */
   THEME_NOT_PLAYABLE = 'THEME_NOT_PLAYABLE',
   /** Not one of en, ru, uk. */

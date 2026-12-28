@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { Subject } from 'rxjs';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 
 import {
   LOCALES,
@@ -19,17 +19,30 @@ import {
 } from './rooms.constants.js';
 import {
   alreadyInRoom,
+  cannotKickSelf,
+  notHost,
   notInRoom,
+  playerNotFound,
   roomFull,
   roomInGame,
   roomNotFound,
   teamFull,
 } from './rooms.errors.js';
-import { RoomsRepository } from './rooms.repository.js';
-import type { NewRoom, RoomChange, RoomView, TeamNumber } from './rooms.types.js';
+import { RoomsRepository, type LockedRoom } from './rooms.repository.js';
+import type {
+  NewRoom,
+  RoomChange,
+  RoomSettingsChanges,
+  RoomView,
+  TeamNumber,
+} from './rooms.types.js';
+
+/** The settings the host may change in the lobby. */
+const SETTINGS = ['language', 'themeId', 'roundSeconds', 'targetScore'] as const;
 
 /**
- * Rooms: creating one, joining it by code, picking a team and leaving it. A
+ * Rooms: creating one, joining it by code, picking a team and leaving it, and
+ * the host rights of the lobby (settings, removing a player, handing over). A
  * user is in one room at a time, which the unique index on
  * `room_players.userId` enforces; changes of a room run under a lock on its
  * row, so the player and team counts, the host and the version stay right
@@ -163,6 +176,83 @@ export class RoomsService {
       return true;
     });
     if (changed) this.changes.next({ code });
+  }
+
+  /**
+   * The host changes the room's settings, in the lobby only. The theme must
+   * have words in the language the room ends up with. Settings the room
+   * already has change nothing; the scoring rules and the dictionary version
+   * (createdAt) stay as the room was created.
+   */
+  async changeSettings(userId: string, code: string, changes: RoomSettingsChanges): Promise<void> {
+    if (SETTINGS.every((field) => changes[field] === undefined)) {
+      throw validationFailed([{ field: '', code: ValidationErrorCode.NOTHING_TO_UPDATE }]);
+    }
+    const changed = await this.dataSource.transaction(async (manager) => {
+      const room = await this.lockForHost(manager, userId, code);
+      const update = Object.fromEntries(
+        SETTINGS.filter(
+          (field) => changes[field] !== undefined && changes[field] !== room[field],
+        ).map((field) => [field, changes[field]]),
+      ) as RoomSettingsChanges;
+      if (Object.keys(update).length === 0) return false;
+
+      if (update.language !== undefined || update.themeId !== undefined) {
+        const themeId = update.themeId ?? room.themeId;
+        const language = update.language ?? room.language;
+        if (!(await this.rooms.isThemePlayable(themeId, language))) {
+          throw validationFailed([
+            { field: 'themeId', code: ValidationErrorCode.THEME_NOT_PLAYABLE },
+          ]);
+        }
+      }
+      await this.rooms.updateSettings(manager, room.id, update);
+      await this.rooms.bumpVersion(manager, room.id);
+      return true;
+    });
+    if (changed) this.changes.next({ code });
+  }
+
+  /** The host removes a player from the lobby; the player may join again. */
+  async kick(userId: string, code: string, playerId: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const room = await this.lockForHost(manager, userId, code);
+      if (playerId === userId) throw cannotKickSelf();
+      if (!(await this.rooms.deletePlayer(manager, room.id, playerId))) throw playerNotFound();
+      await this.rooms.bumpVersion(manager, room.id);
+    });
+    this.changes.next({ code, left: playerId, kicked: true });
+  }
+
+  /** The host hands the host rights to another player, in the lobby only. */
+  async passHost(userId: string, code: string, playerId: string): Promise<void> {
+    const changed = await this.dataSource.transaction(async (manager) => {
+      const room = await this.lockForHost(manager, userId, code);
+      if (playerId === userId) return false;
+      if (!(await this.rooms.isPlayer(manager, room.id, playerId))) throw playerNotFound();
+      await this.rooms.setOwner(manager, room.id, playerId);
+      await this.rooms.bumpVersion(manager, room.id);
+      return true;
+    });
+    if (changed) this.changes.next({ code });
+  }
+
+  /**
+   * Locks the open room for a host right: the user must be its host, and a
+   * game must not be running (host rights end at the start).
+   */
+  private async lockForHost(
+    manager: EntityManager,
+    userId: string,
+    code: string,
+  ): Promise<LockedRoom> {
+    const room = await this.rooms.lockOpenByCode(manager, code);
+    if (!room) throw roomNotFound();
+    if (room.ownerId !== userId) {
+      throw (await this.rooms.isPlayer(manager, room.id, userId)) ? notHost() : notInRoom();
+    }
+    if (room.status !== 'lobby') throw roomInGame();
+    return room;
   }
 
   private async view(where: { code: string } | { id: string }): Promise<RoomView> {
