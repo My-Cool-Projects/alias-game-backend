@@ -67,6 +67,16 @@ export class RoomsRepository {
     return player?.roomId ?? null;
   }
 
+  /** The code of the room the user is in, or null; a room with players is open. */
+  async findRoomCodeOfUser(userId: string): Promise<string | null> {
+    const player = await this.players.findOne({
+      select: { roomId: true, userId: true, room: { id: true, code: true } },
+      where: { userId },
+      relations: { room: true },
+    });
+    return player?.room?.code ?? null;
+  }
+
   /**
    * Whether new rooms can play the theme in the language: it is active and has
    * live words there.

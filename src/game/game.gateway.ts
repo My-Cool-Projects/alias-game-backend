@@ -15,6 +15,7 @@ import {
   sessionRoom,
   userRoom,
 } from './game.constants.js';
+import type { GameSocketData } from './game.types.js';
 
 /**
  * Real-time game channel. Transport, Origin check and the Redis adapter come
@@ -60,7 +61,7 @@ export class GameGateway implements OnGatewayInit<Namespace>, OnModuleDestroy {
       if (!result || typeof sid !== 'string') return unauthorized();
 
       const session: SocketSession = { userId: (result.user as User).id, sid };
-      (socket.data as { session?: SocketSession }).session = session;
+      (socket.data as GameSocketData).session = session;
       await socket.join([userRoom(session.userId), sessionRoom(sid)]);
       // A session that ended between the token check and the join was revoked
       // before this socket was in its rooms: check it once more.

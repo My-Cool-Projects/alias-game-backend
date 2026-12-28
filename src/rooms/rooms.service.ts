@@ -88,6 +88,11 @@ export class RoomsService {
     return room && toView(room);
   }
 
+  /** The code of the room the user is in, or null. */
+  async findCodeOfUser(userId: string): Promise<string | null> {
+    return await this.rooms.findRoomCodeOfUser(userId);
+  }
+
   /**
    * Adds the user to the room's lobby; a player of the room gets the room
    * again, so a repeated request changes nothing.

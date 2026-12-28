@@ -54,6 +54,8 @@ export enum ValidationErrorCode {
   INVALID_ROOM_CODE = 'INVALID_ROOM_CODE',
   /** Not one of 30, 60, 90. */
   INVALID_ROUND_SECONDS = 'INVALID_ROUND_SECONDS',
+  /** Not one of the teams 1, 2. */
+  INVALID_TEAM_NO = 'INVALID_TEAM_NO',
   /** No active theme with this id has words in the game language (see GET /themes). */
   THEME_NOT_PLAYABLE = 'THEME_NOT_PLAYABLE',
   /** Not one of en, ru, uk. */

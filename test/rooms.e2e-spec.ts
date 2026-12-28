@@ -13,6 +13,7 @@ import { configureApp } from './../src/app.setup.js';
 import { ROOM_CODE_PATTERN } from './../src/rooms/rooms.constants.js';
 import { RoomsService } from './../src/rooms/rooms.service.js';
 import type { RoomChange } from './../src/rooms/rooms.types.js';
+import { cleanUp } from './support/database.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -171,7 +172,7 @@ describe('Rooms (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     alice = await insertPlayer('Alice');
     bob = await insertPlayer('Bob');
     carol = await insertPlayer('Carol');
