@@ -5,6 +5,7 @@ import { APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ChatModule } from './chat/chat.module.js';
 import { validationExceptionFactory } from './common/index.js';
 import { validate } from './config/env.validation.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -39,6 +40,7 @@ import { WordsModule } from './words/words.module.js';
     WordsModule,
     RoomsModule,
     GameModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [
