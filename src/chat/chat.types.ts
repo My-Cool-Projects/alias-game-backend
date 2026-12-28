@@ -14,6 +14,15 @@ export interface NewMessage {
   text: string;
 }
 
+/**
+ * `chat:history`: the room's latest messages of its current game (or, in the
+ * lobby, since its last game ended), oldest first.
+ */
+export interface ChatHistory {
+  code: string;
+  messages: ChatMessage[];
+}
+
 /** `chat:message` (server to client): a message of the room, as its players see it. */
 export interface ChatMessage {
   /** The room's code. */

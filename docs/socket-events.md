@@ -414,6 +414,27 @@ are not checked yet and no word is masked.
 }
 ```
 
+### `chat:history`
+
+The room's latest 50 messages, oldest first: to the socket that sent
+`room:sync`, and to every socket of a player who joins the room (over the
+socket or REST, also back in a running game). While a game runs, only
+messages written since it started; in the lobby, only those since the
+room's last game ended (a room that played none: all). Older games' chats
+are kept, but nobody reads them.
+
+```ts
+{
+  code: string;
+  messages: ChatMessage[]; // as in chat:message, oldest first
+}
+```
+
+Around a join or a sync, a message may come both in the history and as
+`chat:message`, and a `chat:message` may come before the history that lacks
+it: merge the two by `id` (keep each id once, in the order of `id`), never
+replace one with the other.
+
 ### `server:restarting`
 
 The instance the socket is connected to is stopping (a deploy). The server
@@ -461,7 +482,9 @@ again by a player of the room, it changes nothing.
 } // case is ignored
 ```
 
-On success the room, the new player's sockets included, gets `room:state`.
+On success the room, the new player's sockets included, gets `room:state`;
+the new player's sockets then get `chat:history`. The same happens when the
+user joins over REST.
 
 | `code`            | When                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------- |
@@ -519,8 +542,8 @@ On a change the room gets `room:state`.
 ### `room:sync`
 
 Asks for the snapshot of the user's room, e.g. after a reconnect. No payload.
-The socket gets `room:state`, and then `game:state` while a game runs, before
-the acknowledgement. The explainer of a running round also gets
+The socket gets `room:state`, `chat:history`, and then `game:state` while a
+game runs, before the acknowledgement. The explainer of a running round also gets
 `word:assigned` with the word on their screen.
 
 | `code`        | When                    |

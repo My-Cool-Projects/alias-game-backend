@@ -13,6 +13,7 @@ import {
 import type { Subscription } from 'rxjs';
 import type { Namespace, Socket } from 'socket.io';
 
+import { ChatService } from '../chat/chat.service.js';
 import { RoomCodeParamDto } from '../rooms/dto/room-code-param.dto.js';
 import { notInRoom } from '../rooms/rooms.errors.js';
 import { RoomsService } from '../rooms/rooms.service.js';
@@ -60,6 +61,7 @@ export class LobbyGateway
   constructor(
     private readonly rooms: RoomsService,
     private readonly game: GameService,
+    private readonly chat: ChatService,
   ) {}
 
   afterInit(): void {
@@ -167,7 +169,8 @@ export class LobbyGateway
 
   /**
    * Sends this socket the snapshot of the user's room, e.g. after a reconnect,
-   * and that of its game while one runs; the explainer also gets their word.
+   * the room's chat history, and the snapshot of its game while one runs;
+   * the explainer also gets their word.
    */
   @Can.Anyone()
   @SubscribeMessage(CLIENT_EVENTS.roomSync)
@@ -178,6 +181,7 @@ export class LobbyGateway
     // Also when the user joined while this socket was connecting.
     await socket.join(roomChannel(room.code));
     socket.emit(SERVER_EVENTS.roomState, await this.stateOf(room));
+    socket.emit(SERVER_EVENTS.chatHistory, await this.chat.findHistory(room.code));
     const game = await this.game.findState(room.code);
     if (game) {
       socket.emit(SERVER_EVENTS.gameState, game);
@@ -189,7 +193,12 @@ export class LobbyGateway
 
   /**
    * The sockets of who joined or left follow them, a removed player hearing
-   * why; the room, unless it closed, gets its new snapshot.
+   * why; the room, unless it closed, gets its new snapshot, and who joined
+   * the room's chat history.
+   *
+   * Who joined may get a message both in the history and as chat:message,
+   * or one sent before their sockets are in the channel only in the history
+   * of a later room:sync: clients keep messages by id.
    *
    * The Redis adapter makes sockets join or leave a room on a later turn, on
    * every instance this one included, and broadcasts on another Redis
@@ -216,6 +225,18 @@ export class LobbyGateway
     } catch (error) {
       // Closed meanwhile: its last player is gone, nobody waits for a snapshot.
       this.logger.debug(`No snapshot of room ${code} sent: ${String(error)}`);
+      return;
+    }
+    if (joined) await this.sendHistory(joined, code);
+  }
+
+  /** The room's chat history, to the sockets of a player who joined it. */
+  private async sendHistory(userId: string, code: string): Promise<void> {
+    try {
+      const history = await this.chat.findHistory(code);
+      this.server.to(userRoom(userId)).emit(SERVER_EVENTS.chatHistory, history);
+    } catch (error) {
+      this.logger.error(`Could not send the chat history of room ${code}`, error);
     }
   }
 

@@ -1,6 +1,7 @@
 import { Subject } from 'rxjs';
 import type { Namespace } from 'socket.io';
 
+import type { ChatService } from '../chat/chat.service.js';
 import type { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomChange, RoomView } from '../rooms/rooms.types.js';
 import type { GameService } from './game.service.js';
@@ -41,8 +42,14 @@ function fakeServer(onlineUserIds: string[]) {
 function setup(onlineUserIds: string[] = ['alice', 'bob']) {
   const changes = new Subject<RoomChange>();
   const rooms = { changed$: changes, get: vi.fn().mockResolvedValue(ROOM) };
+  const history = { code: ROOM.code, messages: [] };
+  const chat = { findHistory: vi.fn().mockResolvedValue(history) };
   // passOn never asks for the game state.
-  const gateway = new LobbyGateway(rooms as unknown as RoomsService, {} as GameService);
+  const gateway = new LobbyGateway(
+    rooms as unknown as RoomsService,
+    {} as GameService,
+    chat as unknown as ChatService,
+  );
   const { server, calls } = fakeServer(onlineUserIds);
   gateway.server = server;
   gateway.afterInit();
@@ -75,6 +82,13 @@ describe('LobbyGateway', () => {
           ],
         }),
       },
+      // Then only who joined gets the chat so far.
+      {
+        emit: 'chat:history',
+        to: 'user:bob',
+        except: [],
+        payload: { code: ROOM.code, messages: [] },
+      },
     ]);
   });
 
@@ -83,6 +97,7 @@ describe('LobbyGateway', () => {
 
     await report({ code: ROOM.code, left: 'bob' });
 
+    // No history: nobody joined.
     expect(calls).toEqual([
       { leave: 'room:K7P2QX9M', of: 'user:bob' },
       expect.objectContaining({ emit: 'room:state', to: 'room:K7P2QX9M', except: ['user:bob'] }),
