@@ -7,10 +7,10 @@ import type { EntityManager } from 'typeorm';
 import type { AppConfig } from '../config/config.types.js';
 import { REDIS_CLIENT } from '../redis/redis.module.js';
 import { hitWindow } from '../throttling/fixed-window.js';
-import { CHAT_RATE_LIMIT, chatRateKey } from './chat.constants.js';
+import { CHAT_HISTORY_LIMIT, CHAT_RATE_LIMIT, chatRateKey } from './chat.constants.js';
 import { chatRateLimited } from './chat.errors.js';
 import { ChatRepository } from './chat.repository.js';
-import type { ChatMessage, NewMessage } from './chat.types.js';
+import type { ChatHistory, ChatMessage, NewMessage } from './chat.types.js';
 
 /**
  * The chat's storage and its rate limit. Who may write what in a room is the
@@ -41,6 +41,28 @@ export class ChatService {
       CHAT_RATE_LIMIT.ttlMs,
     );
     if (hits > CHAT_RATE_LIMIT.limit) throw chatRateLimited(msToReset);
+  }
+
+  /**
+   * The room's latest CHAT_HISTORY_LIMIT messages, oldest first: of its
+   * running game, or in the lobby since its last game ended. Older games'
+   * chats are kept, but nobody reads them (security rules).
+   */
+  async findHistory(code: string): Promise<ChatHistory> {
+    const rows = await this.messages.findLatest(code, CHAT_HISTORY_LIMIT);
+    return {
+      code,
+      messages: rows.reverse().map((row) => ({
+        code,
+        id: row.id,
+        clientId: row.clientId,
+        userId: row.userId,
+        kind: row.kind,
+        text: row.body,
+        number: row.number,
+        createdAt: row.createdAt,
+      })),
+    };
   }
 
   /** The id of the room with this code, if the user is one of its players. */

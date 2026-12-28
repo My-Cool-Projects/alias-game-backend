@@ -63,6 +63,8 @@ export const SERVER_EVENTS = {
   gameEnded: 'game:ended',
   /** A message of the room's chat. */
   chatMessage: 'chat:message',
+  /** The room's latest messages: on room:sync, and to a player who joins. */
+  chatHistory: 'chat:history',
 } as const;
 
 /**
