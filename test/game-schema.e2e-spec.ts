@@ -137,6 +137,7 @@ describe('Game schema (e2e)', () => {
         status: 'active',
         winnerTeam: null,
         version: 0,
+        pausedUntil: null,
         startedAt: expect.any(Date),
         finishedAt: null,
       });
@@ -163,6 +164,8 @@ describe('Game schema (e2e)', () => {
       ['a negative version', { version: -1 }, 'gamesVersionCheck'],
       ['a finished game without finishedAt', { status: 'finished' }, 'gamesFinishedAtCheck'],
       ['a running game with finishedAt', { finishedAt: new Date() }, 'gamesFinishedAtCheck'],
+      ['a paused game without pausedUntil', { status: 'paused' }, 'gamesPausedUntilCheck'],
+      ['an active game with pausedUntil', { pausedUntil: new Date() }, 'gamesPausedUntilCheck'],
     ])('refuses %s', async (_, values, constraint) => {
       expect(await violation(insert('games', { roomId, ...values }))).toBe(constraint);
     });
@@ -201,6 +204,7 @@ describe('Game schema (e2e)', () => {
         streak: 0,
         endsAt: null,
         remainingMs: null,
+        explainerAwayUntil: null,
         finishedAt: null,
       });
     });
@@ -236,7 +240,21 @@ describe('Game schema (e2e)', () => {
       ['number 0', { number: 0 }, 'roundsNumberCheck'],
       ['negative skips', { skipsUsed: -1 }, 'roundsSkipsUsedCheck'],
       ['a negative streak', { streak: -1 }, 'roundsStreakCheck'],
-      ['negative time left', { remainingMs: -1 }, 'roundsRemainingMsCheck'],
+      [
+        'negative time left',
+        { status: 'paused', startedAt: new Date(), remainingMs: -1 },
+        'roundsRemainingMsCheck',
+      ],
+      [
+        'a paused round without time left',
+        { status: 'paused', startedAt: new Date() },
+        'roundsRemainingMsPausedCheck',
+      ],
+      [
+        'an active round with time left',
+        { status: 'active', startedAt: new Date(), remainingMs: 1000 },
+        'roundsRemainingMsPausedCheck',
+      ],
     ])('refuses %s', async (_, values, constraint) => {
       expect(await violation(insertRound(await insertGame(), values))).toBe(constraint);
     });

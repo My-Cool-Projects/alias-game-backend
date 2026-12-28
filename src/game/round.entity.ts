@@ -33,6 +33,7 @@ import type { RoundStatus } from './game.types.js';
 @Check('roundsSkipsUsedCheck', `"skipsUsed" >= 0`)
 @Check('roundsStreakCheck', `"streak" >= 0`)
 @Check('roundsRemainingMsCheck', `"remainingMs" >= 0`)
+@Check('roundsRemainingMsPausedCheck', `("status" = 'paused') = ("remainingMs" IS NOT NULL)`)
 @Check('roundsStartedAtCheck', `("status" = 'ready') = ("startedAt" IS NULL)`)
 export class Round {
   @PrimaryGeneratedColumn('uuid', { name: 'id', primaryKeyConstraintName: 'roundsPk' })
@@ -93,6 +94,13 @@ export class Round {
   /** Time left when the round was paused. */
   @Column({ name: 'remainingMs', type: 'integer', nullable: true })
   remainingMs!: number | null;
+
+  /**
+   * While the explainer of the open round has no socket: the round is aborted
+   * then, unless they come back.
+   */
+  @Column({ name: 'explainerAwayUntil', type: 'timestamptz', nullable: true })
+  explainerAwayUntil!: Date | null;
 
   @Column({ name: 'finishedAt', type: 'timestamptz', nullable: true })
   finishedAt!: Date | null;
