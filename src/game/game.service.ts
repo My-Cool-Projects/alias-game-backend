@@ -272,7 +272,10 @@ export class GameService {
         return { notBefore: game.pausedUntil };
       }
       const room = await this.games.findRoom(manager, game.roomId);
-      return { roomId: game.roomId, outcome: await this.abandon(manager, game, room.code) };
+      return {
+        roomId: game.roomId,
+        outcome: await this.abandon(manager, game, room.code, 'abandoned'),
+      };
     });
     if (!ended) return {};
     if ('notBefore' in ended) return { notBefore: ended.notBefore };
@@ -306,7 +309,10 @@ export class GameService {
       const room = await this.games.findRoom(manager, locked.roomId);
       // Its last player left: nobody can come back.
       if (room.status === 'closed') {
-        return { roomId: locked.roomId, outcome: await this.abandon(manager, locked, code) };
+        return {
+          roomId: locked.roomId,
+          outcome: await this.abandon(manager, locked, code, 'abandoned'),
+        };
       }
 
       const inRoom = await this.games.findRoomPlayerIds(manager, locked.roomId);
@@ -395,6 +401,26 @@ export class GameService {
     return true;
   }
 
+  /**
+   * After a start that found the server down (GameRecovery): every running
+   * game gets the time nobody could play back on its deadlines (`extension`;
+   * null: too short to matter), and timers for its deadlines again, which
+   * changes nothing for those still queued. With `interrupt`, the downtime
+   * was too long: every running game ends without a winner (interrupted).
+   */
+  async recoverAll(
+    extension: { ms: number; since: Date } | null,
+    interrupt = false,
+  ): Promise<void> {
+    for (const gameId of await this.games.findRunningIds()) {
+      try {
+        await this.recover(gameId, extension, interrupt);
+      } catch (error) {
+        this.logger.error(`Could not recover game ${gameId}`, error);
+      }
+    }
+  }
+
   /** The players of the room's running game, gone ones too; null when none runs. */
   async findPlayerIds(code: string): Promise<string[] | null> {
     const game = await this.games.findRunningByCode(code);
@@ -447,6 +473,41 @@ export class GameService {
       },
       serverTime: new Date(),
     };
+  }
+
+  private async recover(
+    gameId: string,
+    extension: { ms: number; since: Date } | null,
+    interrupt: boolean,
+  ): Promise<void> {
+    const recovered = await this.dataSource.transaction(async (manager) => {
+      const game = await this.games.lockRunning(manager, gameId);
+      if (!game) return null;
+      const room = await this.games.findRoom(manager, game.roomId);
+      if (interrupt) {
+        return {
+          roomId: game.roomId,
+          outcome: await this.abandon(manager, game, room.code, 'interrupted'),
+        };
+      }
+      const moved =
+        extension !== null &&
+        (await this.games.extendDeadlines(manager, gameId, extension.ms, extension.since));
+      if (moved) await this.games.bumpVersion(manager, gameId);
+
+      // Before the commit, as everywhere: a timer that finds nothing due changes nothing.
+      const locked = await this.games.lockRunning(manager, gameId);
+      if (locked?.pausedUntil) await this.timers.schedulePauseEnd(gameId, locked.pausedUntil);
+      const round = await this.games.findOpenRoundIn(manager, gameId);
+      if (round?.status === 'active' && round.endsAt) {
+        await this.timers.scheduleEnd(round.id, round.endsAt);
+      }
+      if (round?.explainerAwayUntil) {
+        await this.timers.scheduleExplainerAway(round.id, round.explainerAwayUntil);
+      }
+      return moved ? { roomId: game.roomId, outcome: { change: { code: room.code } } } : null;
+    });
+    if (recovered) await this.afterCommit(recovered.roomId, recovered.outcome);
   }
 
   /**
@@ -523,14 +584,19 @@ export class GameService {
   }
 
   /** Ends the game without a winner; its open round is cut short, its pool dropped. */
-  private async abandon(manager: EntityManager, game: LockedGame, code: string): Promise<Outcome> {
+  private async abandon(
+    manager: EntityManager,
+    game: LockedGame,
+    code: string,
+    reason: 'abandoned' | 'interrupted',
+  ): Promise<Outcome> {
     const round = await this.games.findOpenRoundIn(manager, game.id);
     if (round) {
       await this.games.resolvePendingWord(manager, round.id, 'expired');
       await this.games.abortRound(manager, round.id);
     }
     const gameEnded = await this.finish(manager, game.id, game.roomId, code, {
-      reason: 'abandoned',
+      reason,
       winnerTeam: null,
     });
     return { change: { code, gameEnded } };
@@ -661,8 +727,11 @@ export class GameService {
     code: string,
     result: Pick<GameEnded, 'reason' | 'winnerTeam'>,
   ): Promise<GameEnded> {
-    if (result.reason === 'abandoned') await this.games.abortGame(manager, gameId);
-    else await this.games.finishGame(manager, gameId, result.winnerTeam);
+    if (result.reason === 'abandoned' || result.reason === 'interrupted') {
+      await this.games.abortGame(manager, gameId);
+    } else {
+      await this.games.finishGame(manager, gameId, result.winnerTeam);
+    }
     await this.games.bumpVersion(manager, gameId);
     await this.rooms.returnToLobby(manager, roomId);
     const teams = teamsOf(await this.games.findTeamsIn(manager, gameId));

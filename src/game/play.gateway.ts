@@ -1,5 +1,10 @@
 import { Can } from '@nestjs/authorization';
-import { Logger, UseFilters, type OnModuleDestroy } from '@nestjs/common';
+import {
+  Logger,
+  UseFilters,
+  type BeforeApplicationShutdown,
+  type OnModuleDestroy,
+} from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -24,6 +29,8 @@ import {
   roomChannel,
   roomCodeOf,
   SERVER_EVENTS,
+  SHUTDOWN_BATCH_DELAY_MS,
+  SHUTDOWN_SOCKET_BATCH,
   userRoom,
 } from './game.constants.js';
 import { GameService } from './game.service.js';
@@ -48,13 +55,24 @@ const MAX_PRESENCE_CHECKS = 5;
  * When a player's socket connects or goes, or a player leaves or comes back
  * to the room, the game is told who is connected, on any instance, for its
  * pauses (game rules, section 13).
+ *
+ * On shutdown its sockets get `server:restarting` and close a batch at a
+ * time, so their clients reconnect to other instances spread out.
  */
 @WebSocketGateway({ namespace: GAME_NAMESPACE })
 @UseFilters(GameAckFilter)
-export class PlayGateway implements OnGatewayInit<Namespace>, OnGatewayConnection, OnModuleDestroy {
+export class PlayGateway
+  implements
+    OnGatewayInit<Namespace>,
+    OnGatewayConnection,
+    BeforeApplicationShutdown,
+    OnModuleDestroy
+{
   private readonly logger = new Logger(PlayGateway.name);
   private changes: Subscription | undefined;
   private roomChanges: Subscription | undefined;
+  /** Stopping: sockets that go here reconnect elsewhere, and their new connection checks the game. */
+  private shuttingDown = false;
 
   @WebSocketServer()
   server!: Namespace;
@@ -72,6 +90,22 @@ export class PlayGateway implements OnGatewayInit<Namespace>, OnGatewayConnectio
   onModuleDestroy(): void {
     this.changes?.unsubscribe();
     this.roomChanges?.unsubscribe();
+  }
+
+  /** Tells this instance's sockets it stops, then closes them a batch at a time. */
+  async beforeApplicationShutdown(): Promise<void> {
+    this.shuttingDown = true;
+    const sockets = [...this.server.sockets.values()];
+    this.server.local.emit(SERVER_EVENTS.serverRestarting, {});
+    for (let start = 0; start < sockets.length; start += SHUTDOWN_SOCKET_BATCH) {
+      if (start > 0) await new Promise((resolve) => setTimeout(resolve, SHUTDOWN_BATCH_DELAY_MS));
+      // The transport closes (after what it still has to send): the client
+      // reconnects by itself, unlike after a disconnect by the server.
+      for (const socket of sockets.slice(start, start + SHUTDOWN_SOCKET_BATCH)) {
+        socket.conn.close();
+      }
+    }
+    if (sockets.length > 0) this.logger.log(`Closed ${sockets.length} sockets for the shutdown`);
   }
 
   /**
@@ -186,6 +220,7 @@ export class PlayGateway implements OnGatewayInit<Namespace>, OnGatewayConnectio
    * game's lock, so a change made on a stale reading is put right by the next.
    */
   private async checkPresence(code: string): Promise<void> {
+    if (this.shuttingDown) return;
     try {
       for (let check = 0; check < MAX_PRESENCE_CHECKS; check++) {
         const playerIds = await this.game.findPlayerIds(code);

@@ -236,6 +236,22 @@ instance (game rules, section 13). Every change below comes as `game:state`:
   explainer's 20 seconds do not run, and start again if they are still away
   when the game runs again.
 
+#### Server restarts
+
+While other instances run, a restarting one changes nothing in a game: its
+sockets get `server:restarting` and reconnect to another instance. When every
+instance was down, the first one to start makes up for the downtime:
+
+- up to 10 seconds: nothing changes;
+- over 10 seconds: every deadline of a running game still ahead when the
+  downtime began (`round.endsAt`, `pausedUntil`, `round.explainerAwayUntil`)
+  moves forward by the downtime, and the room gets `game:state`;
+- over 10 minutes: every running game ends without a winner (`game:ended`,
+  reason `interrupted`).
+
+Players come back one by one after a restart, so a game is usually `paused`
+until both teams have two connected players again; its round keeps its time.
+
 ### `round:started`
 
 The explainer started the round. Every player of the room gets it, then
@@ -353,8 +369,8 @@ teams: every player gets `room:state` with `status: 'lobby'`, and no more
 ```ts
 {
   code: string;
-  reason: 'score' | 'noWords' | 'abandoned';
-  winnerTeam: 1 | 2 | null; // null: a draw, or abandoned
+  reason: 'score' | 'noWords' | 'abandoned' | 'interrupted';
+  winnerTeam: 1 | 2 | null; // null: a draw, abandoned or interrupted
   teams: {
     teamNo: 1 | 2;
     score: number;
@@ -371,6 +387,20 @@ teams: every player gets `room:state` with `status: 'lobby'`, and no more
 - `abandoned`: a pause ran out with a team still short of two connected
   players, or the last player left the room. No winner; the game does not
   count. A room its last player left stays closed.
+- `interrupted`: the server was down for over 10 minutes. No winner; the game
+  does not count.
+
+### `server:restarting`
+
+The instance the socket is connected to is stopping (a deploy). The server
+then closes the socket's transport (reason `transport close` on the client),
+so the client reconnects by itself, to another instance, with its jittered
+backoff, and sends `room:sync`.
+
+```ts
+{
+}
+```
 
 ### `session:revoked`
 

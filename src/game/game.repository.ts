@@ -132,6 +132,45 @@ export class GameRepository {
       .update({ gameId, userId: In([...userIds]) }, { leftAt: left ? () => 'now()' : null });
   }
 
+  /** The ids of the running games (active or paused), for a recovery on start. */
+  async findRunningIds(): Promise<string[]> {
+    const games = await this.games.find({
+      select: { id: true },
+      where: { status: In([...RUNNING_GAME_STATUSES]) },
+    });
+    return games.map(({ id }) => id);
+  }
+
+  /**
+   * Moves the game's deadlines that were still ahead at `since` (the round's
+   * end, the pause's end, the absent explainer's) forward by `ms`: the time
+   * nobody could play. True when one moved.
+   */
+  async extendDeadlines(
+    manager: EntityManager,
+    gameId: string,
+    ms: number,
+    since: Date,
+  ): Promise<boolean> {
+    const [, games] = (await manager.query(
+      `UPDATE "games" SET "pausedUntil" = "pausedUntil" + make_interval(secs => $2 / 1000.0)
+       WHERE "id" = $1 AND "pausedUntil" > $3`,
+      [gameId, ms, since],
+    )) as [unknown, number];
+    const [, ends] = (await manager.query(
+      `UPDATE "rounds" SET "endsAt" = "endsAt" + make_interval(secs => $2 / 1000.0)
+       WHERE "gameId" = $1 AND "status" = 'active' AND "endsAt" > $3`,
+      [gameId, ms, since],
+    )) as [unknown, number];
+    const [, absences] = (await manager.query(
+      `UPDATE "rounds"
+       SET "explainerAwayUntil" = "explainerAwayUntil" + make_interval(secs => $2 / 1000.0)
+       WHERE "gameId" = $1 AND "status" IN ('ready', 'active') AND "explainerAwayUntil" > $3`,
+      [gameId, ms, since],
+    )) as [unknown, number];
+    return games + ends + absences > 0;
+  }
+
   /** Pauses the game for so many seconds and gives the time it ends without a winner. */
   async pauseGame(manager: EntityManager, gameId: string, seconds: number): Promise<Date> {
     const [rows] = (await manager.query(
