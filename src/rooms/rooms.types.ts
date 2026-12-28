@@ -54,6 +54,23 @@ export interface RoomView {
   status: RoomStatus;
   hostId: string;
   createdAt: Date;
+  /** Goes up with every change players see; the version of `room:state`. */
+  version: number;
   /** In the order they joined: the first one becomes the host when the host leaves. */
   players: RoomPlayerView[];
+}
+
+/**
+ * A committed change of a room's lobby, for the game channel to pass on: the
+ * sockets of who joined or left follow them, and the room gets a new
+ * snapshot.
+ */
+export interface RoomChange {
+  code: string;
+  /** A player who joined the room. */
+  joined?: string;
+  /** A player who left the room. */
+  left?: string;
+  /** The last player left: the room is closed, nobody gets a snapshot. */
+  closed?: true;
 }

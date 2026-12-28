@@ -54,4 +54,5 @@ export const ROOMS_ERROR_CODES = {
   roomInGame: 'ROOM_IN_GAME',
   roomFull: 'ROOM_FULL',
   notInRoom: 'NOT_IN_ROOM',
+  teamFull: 'TEAM_FULL',
 } as const;

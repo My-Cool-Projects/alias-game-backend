@@ -15,5 +15,7 @@ import { RoomsService } from './rooms.service.js';
   imports: [TypeOrmModule.forFeature([Room, RoomPlayer, Word])],
   controllers: [RoomsController, MeRoomController],
   providers: [RoomsRepository, RoomsService],
+  // The game channel: lobby events and the changes it passes on.
+  exports: [RoomsService],
 })
 export class RoomsModule {}
