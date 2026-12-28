@@ -64,8 +64,11 @@ export const HANDSHAKE_ERRORS = {
 // Stored states of a game and its rounds (DB doc, sections 5 and 6).
 /** active: being played; paused: waits for players; finished: has a result; aborted: ended without one. */
 export const GAME_STATUSES = ['active', 'paused', 'finished', 'aborted'] as const;
-/** A round (one team's turn) runs, waits, ended at its deadline, or was cut short. */
-export const ROUND_STATUSES = ['active', 'paused', 'finished', 'aborted'] as const;
+/**
+ * A round (one team's turn) waits for its explainer to start it, runs, is
+ * paused, ended at its deadline, or was cut short.
+ */
+export const ROUND_STATUSES = ['ready', 'active', 'paused', 'finished', 'aborted'] as const;
 /** What became of a word shown in a round; `expired`: not guessed when the time ran out. */
 export const ROUND_WORD_RESULTS = ['pending', 'guessed', 'skipped', 'expired'] as const;
 /** Why a team's score changed. */

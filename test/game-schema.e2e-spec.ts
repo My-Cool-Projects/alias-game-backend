@@ -188,14 +188,15 @@ describe('Game schema (e2e)', () => {
   });
 
   describe('rounds', () => {
-    it('starts an open round with no skips and no streak', async () => {
+    it('creates a round ready, not started, with no skips and no streak', async () => {
       const id = await insertRound(await insertGame());
 
       const [round] = (await dataSource.query('SELECT * FROM "rounds" WHERE "id" = $1', [id])) as [
         Record<string, unknown>,
       ];
       expect(round).toMatchObject({
-        status: 'active',
+        status: 'ready',
+        startedAt: null,
         skipsUsed: 0,
         streak: 0,
         endsAt: null,
@@ -221,7 +222,7 @@ describe('Game schema (e2e)', () => {
         'roundsOneOpenUq',
       );
       await dataSource.query(
-        `UPDATE "rounds" SET "status" = 'finished', "finishedAt" = now() WHERE "id" = $1`,
+        `UPDATE "rounds" SET "status" = 'finished', "startedAt" = now(), "finishedAt" = now() WHERE "id" = $1`,
         [first],
       );
       expect(await violation(insertRound(gameId, { explainerId: carol }))).toBe('roundsNumberUq');
@@ -229,13 +230,29 @@ describe('Game schema (e2e)', () => {
     });
 
     it.each([
-      ['another status', { status: 'ready' }, 'roundsStatusCheck'],
+      ['another status', { status: 'lobby', startedAt: new Date() }, 'roundsStatusCheck'],
+      ['a ready round with a start', { startedAt: new Date() }, 'roundsStartedAtCheck'],
+      ['a started round without one', { status: 'active' }, 'roundsStartedAtCheck'],
       ['number 0', { number: 0 }, 'roundsNumberCheck'],
       ['negative skips', { skipsUsed: -1 }, 'roundsSkipsUsedCheck'],
       ['a negative streak', { streak: -1 }, 'roundsStreakCheck'],
       ['negative time left', { remainingMs: -1 }, 'roundsRemainingMsCheck'],
     ])('refuses %s', async (_, values, constraint) => {
       expect(await violation(insertRound(await insertGame(), values))).toBe(constraint);
+    });
+
+    it('starts a ready round, which stays the open one', async () => {
+      const gameId = await insertGame();
+      const id = await insertRound(gameId);
+
+      await dataSource.query(
+        `UPDATE "rounds" SET "status" = 'active', "startedAt" = now() WHERE "id" = $1`,
+        [id],
+      );
+
+      expect(await violation(insertRound(gameId, { number: 2, explainerId: carol }))).toBe(
+        'roundsOneOpenUq',
+      );
     });
 
     it('allows more skips than 3: the limit is the room rules', async () => {
