@@ -73,7 +73,8 @@ socket.emit('team:join', { code: 'K7P2QX9M', teamNo: 1 }, (ack: GameAck) => {
 
 `code` is the one REST answers for the same refusal (see the OpenAPI
 document), so the frontend translates both the same way. `details` comes
-with `VALIDATION_FAILED`: `[{ field, code }]`, as in REST. Codes every event
+with `VALIDATION_FAILED`: `[{ field, code }]`, as in REST, and with
+`CHAT_RATE_LIMITED`: `{ retryAfterMs }`. Codes every event
 can get:
 
 | `code`                              | Meaning                                                                                         |
@@ -221,7 +222,8 @@ instance (game rules, section 13). Every change below comes as `game:state`:
 - **A team has fewer than two connected players** (gone, or left the room):
   the game is `paused` for 3 minutes, until `pausedUntil`. An active round is
   `paused` too, keeping the time it had left in `remainingMs`; nobody plays
-  meanwhile (`ROUND_NOT_ACTIVE`, `GAME_PAUSED`). When both teams have two
+  meanwhile (`ROUND_NOT_ACTIVE`, `GAME_PAUSED`), but every player writes
+  plain messages in the chat. When both teams have two
   connected players again, the game is `active` and its round runs again
   with that time: a new `endsAt`, and the explainer gets `word:assigned`
   again. When the pause runs out, the game ends without a winner
@@ -319,8 +321,8 @@ left (see `game:ended`).
 ### `word:guessed`
 
 A guesser named the word; the guessed word never comes back in this game.
-Every player of the room gets it, then `score:updated`, and the explainer the
-next `word:assigned`.
+Every player of the room gets the answer as `chat:message` first, then this,
+then `score:updated`, and the explainer the next `word:assigned`.
 
 ```ts
 {
@@ -389,6 +391,28 @@ teams: every player gets `room:state` with `status: 'lobby'`, and no more
   count. A room its last player left stays closed.
 - `interrupted`: the server was down for over 10 minutes. No winner; the game
   does not count.
+
+### `chat:message`
+
+A message of the room's chat, to every player of the room, in the order the
+server stored them (`id` goes up). The sender gets it too: `clientId` is the
+one they sent, to match it with the message they show already. A message
+changes nothing in the game, so no `game:state` follows it, except a right
+answer (`word:guessed` follows it). Messages are delivered as written: hints
+are not checked yet and no word is masked.
+
+```ts
+{
+  code: string;
+  id: string; // the server's id, a number in a string
+  clientId: string; // the sender's own id of the message
+  userId: string; // the sender
+  kind: 'lobby' | 'explanation' | 'answer'; // a plain message, a hint, an answer
+  text: string; // trimmed
+  number: number | null; // the round of a hint or an answer
+  createdAt: string; // ISO 8601, the server's clock
+}
+```
 
 ### `server:restarting`
 
@@ -628,31 +652,48 @@ The room gets `round:started` and `game:state`; the explainer gets
 
 ### `chat:message`
 
-In sprint 4: an answer of a guesser of the explaining team (sprint 5 opens
-the chat to the explainer's hints and the lobby). The answer must name the
-whole word; case, spaces and punctuation at the ends are ignored, nothing
-else is (game rules, section 8). The first right answer the server takes
-counts.
+A message to the room's chat (game rules, section 6). The server decides what
+it is from the sender's place in the game:
+
+| When                                                         | Who writes                        | What it is                                | Length                     |
+| ------------------------------------------------------------ | --------------------------------- | ----------------------------------------- | -------------------------- |
+| No game runs (the lobby)                                     | every player of the room          | `lobby`                                   | 1–1000 characters          |
+| A round runs (`active`, before its `endsAt`)                 | the explainer                     | `explanation` (hint)                      | 1–1000 characters          |
+|                                                              | a guesser of the explainer's team | `answer`                                  | 1–64 characters, ≤ 5 words |
+|                                                              | the other team                    | refused: they only read (`NOT_YOUR_TURN`) |                            |
+| A game runs, no round does (ready, paused, its time just up) | every player of the game          | `lobby`                                   | 1–1000 characters          |
 
 ```ts
 {
   code: string;
-  text: string; // 1–64 characters, at most 5 words
+  clientId: string; // a UUID the client makes for each new message
+  text: string; // trimmed by the server
 }
 ```
 
-A right answer: the room gets `word:guessed` and `score:updated`, the
-explainer the next word. A wrong one is acknowledged and changes nothing; it
-reaches the room with the chat in sprint 5.
+The room gets the message as `chat:message`. An answer must name the whole
+word; case, spaces and punctuation at the ends are ignored, nothing else is
+(game rules, section 8). The first right answer the server takes counts:
+`word:guessed` and `score:updated` follow, and the explainer gets the next
+word. A wrong one is only a message. An answer that reaches the server after
+the deadline is a plain message and never scores.
 
-| `code`              | When                                                                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `NOT_IN_ROOM`       | The user is not a player of this room.                                                                                   |
-| `GAME_NOT_RUNNING`  | The room plays no game.                                                                                                  |
-| `ROUND_NOT_ACTIVE`  | No round runs: ready, paused, or past its deadline by the server's clock.                                                |
-| `NOT_GUESSER`       | The user explains this round.                                                                                            |
-| `NOT_YOUR_TURN`     | The user is in the other team.                                                                                           |
-| `VALIDATION_FAILED` | `text` is empty (`MUST_NOT_BE_EMPTY`), longer than 64 (`MAX_STRING_LENGTH_64`), or of more than 5 words (`MAX_WORDS_5`). |
+**Sending again.** A client that got no acknowledgement (a lost connection)
+sends the message again with the same `clientId`: it is acknowledged with
+`{ ok: true }`, but neither stored nor delivered a second time, and an answer
+is not checked again. `clientId` is unique per user, not per room.
+
+**Rate limit.** 5 messages per 5 seconds per user, on all their sockets and
+instances, refused ones included. The sixth in the window is refused with
+`CHAT_RATE_LIMITED` and `details: { retryAfterMs }`, the time until the
+window ends; the message is not taken, send it again after that time.
+
+| `code`              | When                                                                                                                                                                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NOT_IN_ROOM`       | The user is not a player of this room.                                                                                                                                                                                              |
+| `NOT_YOUR_TURN`     | A round runs and the user is in the other team.                                                                                                                                                                                     |
+| `CHAT_RATE_LIMITED` | More than 5 messages in 5 seconds; `details.retryAfterMs` says when to send again.                                                                                                                                                  |
+| `VALIDATION_FAILED` | `clientId` is not a UUID (`INVALID_CLIENT_ID`); `text` is empty (`MUST_NOT_BE_EMPTY`) or longer than 1000 (`MAX_STRING_LENGTH_1000`); an answer is longer than 64 (`MAX_STRING_LENGTH_64`) or of more than 5 words (`MAX_WORDS_5`). |
 
 ### `word:skip`
 

@@ -1,4 +1,5 @@
 import type { SocketSession } from '../auth/auth.types.js';
+import type { ChatMessage } from '../chat/chat.types.js';
 import type { RoomPlayerView, RoomView, TeamNumber } from '../rooms/rooms.types.js';
 import type {
   GAME_STATUSES,
@@ -9,7 +10,8 @@ import type {
 
 /**
  * The acknowledgement of every client event: `{ ok: true }`, or the refusal
- * with the code REST would answer (and `details` of VALIDATION_FAILED).
+ * with the code REST would answer (and `details` of VALIDATION_FAILED and
+ * CHAT_RATE_LIMITED).
  */
 export type GameAck = { ok: true } | GameRefusal;
 
@@ -197,10 +199,16 @@ export interface GameEnded {
   teams: { teamNo: TeamNumber; score: number }[];
 }
 
-/** A game changed: its room gets the events of the change, then the new `game:state`. */
+/**
+ * A game changed: its room gets the events of the change, then the new
+ * `game:state`. A change of nothing but a chat message sends no snapshot: the
+ * game is the same (a plain message also comes from a room without a game).
+ */
 export interface GameChange {
   /** The room's code. */
   code: string;
+  /** A message of the room's chat; it goes first, before what a right answer changes. */
+  message?: ChatMessage;
   roundStarted?: RoundStarted;
   wordGuessed?: WordGuessed;
   wordSkipped?: WordSkipped;

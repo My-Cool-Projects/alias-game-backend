@@ -32,6 +32,7 @@ export enum ValidationErrorCode {
   MAX_STRING_LENGTH_100 = 'MAX_STRING_LENGTH_100',
   MAX_STRING_LENGTH_128 = 'MAX_STRING_LENGTH_128',
   MAX_STRING_LENGTH_255 = 'MAX_STRING_LENGTH_255',
+  MAX_STRING_LENGTH_1000 = 'MAX_STRING_LENGTH_1000',
 
   ARRAY_MIN_SIZE_1 = 'ARRAY_MIN_SIZE_1',
   ARRAY_MAX_SIZE_500 = 'ARRAY_MAX_SIZE_500',
@@ -58,6 +59,8 @@ export enum ValidationErrorCode {
   INVALID_TEAM_NO = 'INVALID_TEAM_NO',
   /** Not a user id (a UUID). */
   INVALID_USER_ID = 'INVALID_USER_ID',
+  /** Not a message id of the sender's own (a UUID). */
+  INVALID_CLIENT_ID = 'INVALID_CLIENT_ID',
   /** An answer of more than 5 words (game rules, section 6). */
   MAX_WORDS_5 = 'MAX_WORDS_5',
   /** No active theme with this id has words in the game language (see GET /themes). */

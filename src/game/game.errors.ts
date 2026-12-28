@@ -35,11 +35,7 @@ export const roundNotReady = () =>
 export const roundNotActive = () =>
   new ConflictException('No round is running', { errorCode: GAME_ERROR_CODES.roundNotActive });
 
-/** The explainer cannot answer their own word. */
-export const notGuesser = () =>
-  new ForbiddenException('The explainer cannot answer', { errorCode: GAME_ERROR_CODES.notGuesser });
-
-/** A player of the other team, or one who left the game, wrote during the round. */
+/** A player of the other team, or one who left the game, wrote during the round: they only read. */
 export const notYourTurn = () =>
   new ForbiddenException("It is not your team's turn", {
     errorCode: GAME_ERROR_CODES.notYourTurn,
