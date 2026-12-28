@@ -73,7 +73,8 @@ event with the same body; an accepted one gets nothing.
 ### `room:state`
 
 The room's lobby as its players see it. A player's sockets get it when the
-lobby changes (a player joins or leaves, picks a team, the host changes),
+lobby changes (a player joins, leaves or is removed, picks a team, the host
+or the settings change),
 whether the change came over the socket or REST, and on `room:sync`.
 
 ```ts
@@ -136,6 +137,18 @@ flag, then a later `room:state` replaces it.
 }
 ```
 
+### `room:kicked`
+
+The host removed the user from the room. The user's sockets leave the room
+right after and get no more of its events; the other players get
+`room:state`. The user may join the room again.
+
+```ts
+{
+  code: string;
+}
+```
+
 ### `session:revoked`
 
 The socket's session ended; the server disconnects the socket right after
@@ -155,8 +168,8 @@ by itself).
 
 ## Client to server
 
-Who may send them: any signed-in user; the server checks the room and its
-players itself. A socket is in its user's room from its connection: it gets
+Who may send them: any signed-in user, the host events only the room's host;
+the server checks the room and its players itself. A socket is in its user's room from its connection: it gets
 that room's `room:state` and `room:presence` without asking, and follows the
 user into and out of rooms, also those joined or left over REST.
 
@@ -230,3 +243,76 @@ The socket gets `room:state` before the acknowledgement.
 | `code`        | When                    |
 | ------------- | ----------------------- |
 | `NOT_IN_ROOM` | The user is in no room. |
+
+### Host rights
+
+`room:settings`, `room:kick` and `room:host` are for the room's host
+(`hostId` of `room:state`), in the lobby only: host rights end when the game
+starts. Refusals they share:
+
+| `code`           | When                                   |
+| ---------------- | -------------------------------------- |
+| `ROOM_NOT_FOUND` | No open room has this code.            |
+| `NOT_IN_ROOM`    | The user is not a player of this room. |
+| `NOT_HOST`       | The user is a player, not the host.    |
+| `ROOM_IN_GAME`   | A game is running.                     |
+
+### `room:settings`
+
+Changes the room's settings, with the rules of `POST /api/v1/rooms`. A field
+left out keeps its value; `null` is refused. The scoring rules and the
+dictionary version stay as the room was created.
+
+```ts
+{
+  code: string;
+  language?: 'en' | 'ru' | 'uk';
+  themeId?: number;
+  roundSeconds?: 30 | 60 | 90;
+  targetScore?: number; // 10–100
+}
+```
+
+On a change the room gets `room:state`; settings the room already has change
+nothing.
+
+| `code`              | When                                                                                                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VALIDATION_FAILED` | A field breaks its rule; no field at all is `NOTHING_TO_UPDATE` (`field` ''); a theme without words in the room's (new) language is `THEME_NOT_PLAYABLE` on `themeId`. |
+
+### `room:kick`
+
+Removes a player from the room. They get `room:kicked` and may join again.
+
+```ts
+{
+  code: string;
+  userId: string;
+}
+```
+
+| `code`              | When                                             |
+| ------------------- | ------------------------------------------------ |
+| `PLAYER_NOT_FOUND`  | The user is not a player of this room.           |
+| `CANNOT_KICK_SELF`  | The host named themselves: `room:leave` instead. |
+| `VALIDATION_FAILED` | `userId` is not a user id: `INVALID_USER_ID`.    |
+
+### `room:host`
+
+Hands the host rights to another player of the room. Naming oneself changes
+nothing. Without it, the rights pass only when the host leaves (to the player
+who joined first).
+
+```ts
+{
+  code: string;
+  userId: string;
+}
+```
+
+The room gets `room:state` with the new `hostId`.
+
+| `code`              | When                                          |
+| ------------------- | --------------------------------------------- |
+| `PLAYER_NOT_FOUND`  | The user is not a player of this room.        |
+| `VALIDATION_FAILED` | `userId` is not a user id: `INVALID_USER_ID`. |

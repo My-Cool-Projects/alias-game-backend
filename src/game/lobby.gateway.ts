@@ -18,6 +18,8 @@ import { notInRoom } from '../rooms/rooms.errors.js';
 import { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomChange, RoomView } from '../rooms/rooms.types.js';
 import { PickTeamDto } from './dto/pick-team.dto.js';
+import { RoomPlayerTargetDto } from './dto/room-player-target.dto.js';
+import { RoomSettingsDto } from './dto/room-settings.dto.js';
 import { GameAckFilter } from './game-ack.filter.js';
 import {
   CLIENT_EVENTS,
@@ -27,13 +29,14 @@ import {
   SERVER_EVENTS,
   userRoom,
 } from './game.constants.js';
-import type { GameAck, GameSocketData, RoomPresence, RoomState } from './game.types.js';
+import type { GameAck, GameSocketData, RoomKicked, RoomPresence, RoomState } from './game.types.js';
 
 const OK: GameAck = { ok: true };
 
 /**
- * The lobby on the game channel: players join and leave rooms, pick teams and
- * get the room's snapshot (`room:state`) and who is connected
+ * The lobby on the game channel: players join and leave rooms, pick teams, the
+ * host changes the settings, removes players and hands over the host rights,
+ * and everyone gets the room's snapshot (`room:state`) and who is connected
  * (`room:presence`). The rules are RoomsService's; this gateway passes on
  * every change it reports, the REST ones included, to the sockets of the
  * room on every instance (Redis adapter).
@@ -124,6 +127,39 @@ export class LobbyGateway
     return OK;
   }
 
+  /** The host changes the room's settings; the room then gets its snapshot. */
+  @Can.Anyone()
+  @SubscribeMessage(CLIENT_EVENTS.roomSettings)
+  async changeSettings(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() { code, ...changes }: RoomSettingsDto,
+  ): Promise<GameAck> {
+    await this.rooms.changeSettings(requireUserId(socket), code, changes);
+    return OK;
+  }
+
+  /** The host removes a player, who gets `room:kicked`; the others get the snapshot. */
+  @Can.Anyone()
+  @SubscribeMessage(CLIENT_EVENTS.roomKick)
+  async kick(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() { code, userId }: RoomPlayerTargetDto,
+  ): Promise<GameAck> {
+    await this.rooms.kick(requireUserId(socket), code, userId);
+    return OK;
+  }
+
+  /** The host hands the host rights to another player; the room then gets its snapshot. */
+  @Can.Anyone()
+  @SubscribeMessage(CLIENT_EVENTS.roomHost)
+  async passHost(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() { code, userId }: RoomPlayerTargetDto,
+  ): Promise<GameAck> {
+    await this.rooms.passHost(requireUserId(socket), code, userId);
+    return OK;
+  }
+
   /** Sends this socket the snapshot of the user's room, e.g. after a reconnect. */
   @Can.Anyone()
   @SubscribeMessage(CLIENT_EVENTS.roomSync)
@@ -137,18 +173,25 @@ export class LobbyGateway
   }
 
   /**
-   * The sockets of who joined or left follow them; the room, unless it closed,
-   * gets its new snapshot.
+   * The sockets of who joined or left follow them, a removed player hearing
+   * why; the room, unless it closed, gets its new snapshot.
    *
    * The Redis adapter makes sockets join or leave a room on a later turn, on
    * every instance this one included, and broadcasts on another Redis
    * channel: the snapshot may go out first. So it goes to the user room of
    * who joined as well, and not to that of who left.
    */
-  private async passOn({ code, joined, left, closed }: RoomChange): Promise<void> {
+  private async passOn({ code, joined, left, kicked, closed }: RoomChange): Promise<void> {
     const channel = roomChannel(code);
     if (joined) this.server.in(userRoom(joined)).socketsJoin(channel);
-    if (left) this.server.in(userRoom(left)).socketsLeave(channel);
+    if (left) {
+      if (kicked) {
+        this.server
+          .to(userRoom(left))
+          .emit(SERVER_EVENTS.roomKicked, { code } satisfies RoomKicked);
+      }
+      this.server.in(userRoom(left)).socketsLeave(channel);
+    }
     if (closed) return;
     try {
       const room = await this.rooms.get(code);

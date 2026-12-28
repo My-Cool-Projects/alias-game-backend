@@ -454,4 +454,120 @@ describe('Game lobby (e2e)', () => {
       expect(await offline).toEqual({ userId: bob.id, online: false });
     });
   });
+
+  describe('host rights', () => {
+    /** A room of Alice (host) and Bob, both connected on different instances. */
+    const lobby = async () => {
+      const code = await createRoom(alice);
+      await rest(bob, 'post', `/rooms/${code}/join`).expect(200);
+      const aliceSocket = await connect(alice);
+      const bobSocket = await connect(bob, second);
+      return { code, aliceSocket, bobSocket };
+    };
+
+    it('room:settings changes the settings; the room gets the snapshot', async () => {
+      const { code, aliceSocket, bobSocket } = await lobby();
+      const bobSees = stateWhere(bobSocket, (state) => state.version === 2);
+
+      expect(
+        await send(aliceSocket, 'room:settings', { code, roundSeconds: 30, targetScore: 40 }),
+      ).toEqual({ ok: true });
+
+      expect(await bobSees).toMatchObject({ roundSeconds: 30, targetScore: 40, language: 'en' });
+    });
+
+    it.each([
+      ['a null field', { targetScore: null }, [{ field: 'targetScore', code: 'MUST_BE_INTEGER' }]],
+      [
+        'a round of 45 seconds',
+        { roundSeconds: 45 },
+        [{ field: 'roundSeconds', code: 'INVALID_ROUND_SECONDS' }],
+      ],
+      ['no setting', {}, [{ field: '', code: 'NOTHING_TO_UPDATE' }]],
+    ])('room:settings answers VALIDATION_FAILED to %s', async (_, settings, details) => {
+      const code = await createRoom(alice);
+      const socket = await connect(alice);
+
+      expect(await send(socket, 'room:settings', { code, ...settings })).toMatchObject({
+        ok: false,
+        code: 'VALIDATION_FAILED',
+        details: expect.arrayContaining(details),
+      });
+    });
+
+    it('room:settings answers NOT_HOST to a player who is not the host', async () => {
+      const { code, bobSocket } = await lobby();
+
+      expect(await send(bobSocket, 'room:settings', { code, targetScore: 40 })).toEqual({
+        ok: false,
+        code: 'NOT_HOST',
+      });
+    });
+
+    it('room:kick removes the player, who hears room:kicked; the others get the snapshot', async () => {
+      const { code, aliceSocket, bobSocket } = await lobby();
+      const kicked = waitFor(bobSocket, 'room:kicked');
+      const aliceSees = stateWhere(aliceSocket, (state) => state.version === 2);
+
+      expect(await send(aliceSocket, 'room:kick', { code, userId: bob.id })).toEqual({ ok: true });
+
+      expect(await kicked).toEqual({ code });
+      expect((await aliceSees).players.map((player) => player.userId)).toEqual([alice.id]);
+      expect(
+        await eventually(
+          () => channelMembers(code),
+          (members) => members.length === 1,
+        ),
+      ).toEqual([alice.id]);
+      // Kicked, not banned.
+      expect(await send(bobSocket, 'room:join', { code })).toEqual({ ok: true });
+    });
+
+    it('room:kick answers CANNOT_KICK_SELF to the host naming themselves', async () => {
+      const { code, aliceSocket } = await lobby();
+
+      expect(await send(aliceSocket, 'room:kick', { code, userId: alice.id })).toEqual({
+        ok: false,
+        code: 'CANNOT_KICK_SELF',
+      });
+    });
+
+    it('room:host hands the host rights over; the room gets the snapshot', async () => {
+      const { code, aliceSocket, bobSocket } = await lobby();
+      const bobSees = stateWhere(bobSocket, (state) => state.version === 2);
+
+      expect(await send(aliceSocket, 'room:host', { code, userId: bob.id })).toEqual({ ok: true });
+
+      expect((await bobSees).hostId).toBe(bob.id);
+      expect(await send(aliceSocket, 'room:kick', { code, userId: bob.id })).toEqual({
+        ok: false,
+        code: 'NOT_HOST',
+      });
+    });
+
+    it.each(['room:kick', 'room:host'])(
+      '%s answers PLAYER_NOT_FOUND for a user not in the room',
+      async (event) => {
+        const { code, aliceSocket } = await lobby();
+
+        expect(await send(aliceSocket, event, { code, userId: carol.id })).toEqual({
+          ok: false,
+          code: 'PLAYER_NOT_FOUND',
+        });
+      },
+    );
+
+    it.each(['room:kick', 'room:host'])(
+      '%s answers VALIDATION_FAILED to a bad user id',
+      async (event) => {
+        const { code, aliceSocket } = await lobby();
+
+        expect(await send(aliceSocket, event, { code, userId: 'bob' })).toEqual({
+          ok: false,
+          code: 'VALIDATION_FAILED',
+          details: [{ field: 'userId', code: 'INVALID_USER_ID' }],
+        });
+      },
+    );
+  });
 });

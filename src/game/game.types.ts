@@ -29,6 +29,11 @@ export interface RoomPresence {
   online: boolean;
 }
 
+/** `room:kicked`: the host removed the user from this room. */
+export interface RoomKicked {
+  code: string;
+}
+
 /** What the game channel keeps on a socket (`socket.data`). */
 export interface GameSocketData {
   /** Set at the handshake (GameGateway): the session the socket belongs to. */
