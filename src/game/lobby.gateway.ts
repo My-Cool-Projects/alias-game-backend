@@ -167,18 +167,23 @@ export class LobbyGateway
 
   /**
    * Sends this socket the snapshot of the user's room, e.g. after a reconnect,
-   * and that of its game while one runs.
+   * and that of its game while one runs; the explainer also gets their word.
    */
   @Can.Anyone()
   @SubscribeMessage(CLIENT_EVENTS.roomSync)
   async sync(@ConnectedSocket() socket: Socket): Promise<GameAck> {
-    const room = await this.rooms.findOfUser(requireUserId(socket));
+    const userId = requireUserId(socket);
+    const room = await this.rooms.findOfUser(userId);
     if (!room) throw notInRoom();
     // Also when the user joined while this socket was connecting.
     await socket.join(roomChannel(room.code));
     socket.emit(SERVER_EVENTS.roomState, await this.stateOf(room));
     const game = await this.game.findState(room.code);
-    if (game) socket.emit(SERVER_EVENTS.gameState, game);
+    if (game) {
+      socket.emit(SERVER_EVENTS.gameState, game);
+      const word = await this.game.findWordFor(userId, room.code);
+      if (word) socket.emit(SERVER_EVENTS.wordAssigned, word);
+    }
     return OK;
   }
 

@@ -122,8 +122,49 @@ export interface GameState {
   serverTime: Date;
 }
 
-/** A game changed: its room gets the new `game:state`. */
+/** `round:started`. */
+export interface RoundStarted {
+  code: string;
+  number: number;
+  teamNo: TeamNumber;
+  explainerId: string;
+  startedAt: Date;
+  endsAt: Date;
+  /** The server's clock when the round started, for the client's timer. */
+  serverTime: Date;
+}
+
+/** `word:assigned`: to the explainer only. */
+export interface WordAssigned {
+  code: string;
+  /** The round the word belongs to. */
+  number: number;
+  text: string;
+}
+
+/** `round:ended`: the summary of a round whose time ran out. */
+export interface RoundEnded {
+  code: string;
+  number: number;
+  teamNo: TeamNumber;
+  explainerId: string;
+  /** The words shown, in order, with what became of each. */
+  words: { text: string; result: Exclude<RoundWordResult, 'pending'> }[];
+  /** The change of the team's score in this round. */
+  points: number;
+}
+
+/** A game changed: its room gets the new `game:state`, and the events of the change. */
 export interface GameChange {
   /** The room's code. */
   code: string;
+  roundStarted?: RoundStarted;
+  /** The explainer and their word. */
+  word?: { userId: string; assigned: WordAssigned };
+  roundEnded?: RoundEnded;
+}
+
+/** The data of a round-end job. */
+export interface RoundEndJob {
+  roundId: string;
 }

@@ -208,6 +208,65 @@ change of the game. **Keep a snapshot only if its `version` is higher than the
 one held.** A round is `ready` from its start until its explainer starts it.
 Count a timer down from `endsAt` against `serverTime`, not the client's clock.
 
+### `round:started`
+
+The explainer started the round. Every player of the room gets it, then
+`game:state`.
+
+```ts
+{
+  code: string;
+  number: number;
+  teamNo: 1 | 2;
+  explainerId: string;
+  startedAt: string; // ISO 8601, the server's clock
+  endsAt: string; // the deadline: answers after it are refused
+  serverTime: string;
+}
+```
+
+The round lasts the room's `roundSeconds`. Count the timer down from `endsAt`
+against `serverTime`, not the client's clock.
+
+### `word:assigned`
+
+The word to explain. Only the explainer's sockets get it: when the round
+starts, and on `room:sync` while they explain.
+Keep it in memory only.
+
+```ts
+{
+  code: string;
+  number: number; // the round it belongs to: drop a word of an older round
+  text: string;
+}
+```
+
+### `round:ended`
+
+The round's time ran out. Every player of the room gets the summary, then
+`game:state` with the other team's next round already `ready`, its explainer
+picked. There is no summary phase on the server: show the summary until the
+next explainer starts.
+
+```ts
+{
+  code: string;
+  number: number;
+  teamNo: 1 | 2;
+  explainerId: string;
+  words: {
+    // in the order they were shown
+    text: string;
+    result: 'guessed' | 'skipped' | 'expired'; // expired: on the screen when the time ran out
+  }
+  [];
+  points: number; // the change of the team's score in the round
+}
+```
+
+A word that was not guessed goes back to the deck and may come up again.
+
 ### `session:revoked`
 
 The socket's session ended; the server disconnects the socket right after
@@ -298,7 +357,8 @@ On a change the room gets `room:state`.
 
 Asks for the snapshot of the user's room, e.g. after a reconnect. No payload.
 The socket gets `room:state`, and then `game:state` while a game runs, before
-the acknowledgement.
+the acknowledgement. The explainer of a running round also gets
+`word:assigned` with the word on their screen.
 
 | `code`        | When                    |
 | ------------- | ----------------------- |
@@ -400,3 +460,28 @@ lobby's events (`team:join`, the host rights) are then `ROOM_IN_GAME`.
 | `TEAM_TOO_SMALL`      | A team has fewer than 2 players.                                            |
 | `NO_WORDS`            | The theme has no word in the room's dictionary version: pick another theme. |
 | `ROOM_IN_GAME`        | The game already runs; of two starts at the same time, one succeeds.        |
+
+### `round:start`
+
+The explainer starts their round, while it is `ready` (the explainer is
+`round.explainerId` of `game:state`). The server sets the deadline by its
+own clock, shows the first word to the explainer and ends the round itself
+when the time runs out.
+
+```ts
+{
+  code: string;
+}
+```
+
+The room gets `round:started` and `game:state`; the explainer gets
+`word:assigned`. Starting the running round again changes nothing and is
+`{ ok: true }`.
+
+| `code`              | When                                             |
+| ------------------- | ------------------------------------------------ |
+| `NOT_IN_ROOM`       | The user is not a player of this room.           |
+| `GAME_NOT_RUNNING`  | The room plays no game.                          |
+| `NOT_EXPLAINER`     | The user is not the explainer of the open round. |
+| `ROUND_NOT_READY`   | The round is not waiting for its start (paused). |
+| `VALIDATION_FAILED` | `code` is not a room code.                       |

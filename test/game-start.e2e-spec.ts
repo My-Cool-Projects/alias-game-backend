@@ -1,93 +1,31 @@
-import { PasswordHasher } from '@nestjs/authentication';
-import { getDataSourceToken } from '@nestjs/typeorm';
-
-import { io, Socket } from 'socket.io-client';
-import request from 'supertest';
+import type { Socket } from 'socket.io-client';
 import { DataSource } from 'typeorm';
 
-import { PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import type { GameState, RoomState } from './../src/game/game.types.js';
 import { GamePoolService } from './../src/words/game-pool.service.js';
 import { cleanUp } from './support/database.js';
-import { send, startApp, stateWhere, waitFor, type Instance } from './support/game-socket.js';
-
-const PASSWORD = 'correct horse battery';
-
-interface Player {
-  id: string;
-  token: string;
-}
+import { startGameRoom, type GameRoomKit, type Player } from './support/game-room.js';
+import { send, stateWhere, waitFor, type Instance } from './support/game-socket.js';
 
 // game:start on the game socket: the host's checks, the teams' checks, the
 // game it writes and the snapshots the room gets. Two instances share one
 // Redis, as behind a load balancer; PostgreSQL and Redis come from
 // Testcontainers.
 describe('Game start (e2e)', () => {
-  const hasher = new PasswordHasher({ logN: 10 });
-  let passwordHash: string;
+  let kit: GameRoomKit;
   let first: Instance;
   let second: Instance;
   let dataSource: DataSource;
-  let themeId: number;
   let alice: Player;
   let bob: Player;
   let carol: Player;
   let dave: Player;
-  const sockets: Socket[] = [];
 
-  const insertPlayer = async (nickname: string): Promise<Player> => {
-    const email = `${nickname.toLowerCase()}@example.com`;
-    const [{ id }] = (await dataSource.query(
-      `INSERT INTO "users" ("email", "nickname", "nicknameNorm", "role", "dataConsentAt",
-         "passwordHash", "activatedAt")
-       VALUES ($1, $2::varchar, lower($2::varchar), 'player', now(), $3, now()) RETURNING "id"`,
-      [email, nickname, passwordHash],
-    )) as [{ id: string }];
-    const { body } = await request(first.app.getHttpServer())
-      .post('/api/v1/auth/login')
-      .send({ email, password: PASSWORD })
-      .expect(200);
-    return { id, token: (body as { accessToken: string }).accessToken };
-  };
-
-  const rest = (player: Player, path: string) =>
-    request(first.app.getHttpServer())
-      .post(`/api/v1${path}`)
-      .set('Authorization', `Bearer ${player.token}`);
-
-  const connect = async (player: Player, instance = first) => {
-    const socket = io(instance.url, {
-      transports: ['websocket'],
-      reconnection: false,
-      forceNew: true,
-      auth: { token: player.token, protocolVersion: PROTOCOL_VERSION },
-    });
-    sockets.push(socket);
-    await waitFor(socket, 'connect');
-    return socket;
-  };
-
-  /**
-   * A room of Alice with the players in the teams given (null: no team), and
-   * a socket of each; the sockets are in the room's channel.
-   */
-  const lobby = async (teams: [Player, 1 | 2 | null][]) => {
-    const { body } = await rest(alice, '/rooms')
-      .send({ language: 'en', themeId, roundSeconds: 60 })
-      .expect(201);
-    const { code } = body as { code: string };
-    const socketOf = new Map<string, Socket>();
-    for (const [index, [player, teamNo]] of teams.entries()) {
-      if (player !== alice) await rest(player, `/rooms/${code}/join`).expect(200);
-      // Every other socket on the second instance.
-      const socket = await connect(player, index % 2 === 0 ? first : second);
-      socketOf.set(player.id, socket);
-      if (teamNo !== null) {
-        expect(await send(socket, 'team:join', { code, teamNo })).toEqual({ ok: true });
-      }
-    }
-    return { code, socketOf };
-  };
+  const insertPlayer = (nickname: string) => kit.insertPlayer(nickname);
+  const rest = (player: Player, path: string) => kit.rest(player, path);
+  const connect = (player: Player, instance?: Instance): Promise<Socket> =>
+    kit.connect(player, instance);
+  const lobby = (teams: [Player, 1 | 2 | null][]) => kit.lobby(teams);
 
   const twoOnTwo = () =>
     lobby([
@@ -110,21 +48,8 @@ describe('Game start (e2e)', () => {
     )[0].status;
 
   beforeAll(async () => {
-    first = await startApp(hasher);
-    second = await startApp(hasher);
-    dataSource = first.app.get<DataSource>(getDataSourceToken());
-    passwordHash = await hasher.hash(PASSWORD);
-    await dataSource.query(
-      'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
-    );
-    [{ id: themeId }] = (await dataSource.query(
-      `INSERT INTO "themes" ("code") VALUES ('animals') RETURNING "id"`,
-    )) as [{ id: number }];
-    await dataSource.query(
-      `INSERT INTO "words" ("themeId", "language", "text", "textNorm")
-       VALUES ($1, 'en', 'Cat', 'cat'), ($1, 'en', 'Dog', 'dog')`,
-      [themeId],
-    );
+    kit = await startGameRoom(['Cat', 'Dog']);
+    ({ first, second, dataSource } = kit);
   });
 
   beforeEach(async () => {
@@ -136,12 +61,11 @@ describe('Game start (e2e)', () => {
   });
 
   afterEach(() => {
-    sockets.splice(0).forEach((socket) => socket.disconnect());
+    kit.disconnectAll();
   });
 
   afterAll(async () => {
-    await first.app.close();
-    await second.app.close();
+    await kit.close();
   });
 
   it('starts the game: every player, on any instance, gets the room playing and the game', async () => {
