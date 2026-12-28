@@ -1,6 +1,11 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
-import { ROOM_MAX_PLAYERS, ROOMS_ERROR_CODES, TEAM_MAX_PLAYERS } from './rooms.constants.js';
+import {
+  ROOM_MAX_PLAYERS,
+  ROOMS_ERROR_CODES,
+  TEAM_MAX_PLAYERS,
+  TEAM_MIN_PLAYERS,
+} from './rooms.constants.js';
 
 // The message is English text for developers; the frontend shows `code`.
 
@@ -47,4 +52,16 @@ export const playerNotFound = () =>
 export const cannotKickSelf = () =>
   new ConflictException('The host cannot remove themselves; leave the room instead', {
     errorCode: ROOMS_ERROR_CODES.cannotKickSelf,
+  });
+
+/** The host started the game while a player of the room has no team. */
+export const playerWithoutTeam = () =>
+  new ConflictException('Every player must be in a team', {
+    errorCode: ROOMS_ERROR_CODES.playerWithoutTeam,
+  });
+
+/** The host started the game while a team has fewer than TEAM_MIN_PLAYERS. */
+export const teamTooSmall = () =>
+  new ConflictException(`Each team needs at least ${TEAM_MIN_PLAYERS} players`, {
+    errorCode: ROOMS_ERROR_CODES.teamTooSmall,
   });

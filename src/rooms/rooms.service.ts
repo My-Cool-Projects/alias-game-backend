@@ -16,6 +16,8 @@ import {
   ROOM_CODE_ATTEMPTS,
   ROOM_MAX_PLAYERS,
   TEAM_MAX_PLAYERS,
+  TEAM_MIN_PLAYERS,
+  TEAM_NUMBERS,
 } from './rooms.constants.js';
 import {
   alreadyInRoom,
@@ -23,10 +25,12 @@ import {
   notHost,
   notInRoom,
   playerNotFound,
+  playerWithoutTeam,
   roomFull,
   roomInGame,
   roomNotFound,
   teamFull,
+  teamTooSmall,
 } from './rooms.errors.js';
 import { RoomsRepository, type LockedRoom } from './rooms.repository.js';
 import type {
@@ -34,6 +38,7 @@ import type {
   RoomChange,
   RoomSettingsChanges,
   RoomView,
+  StartingPlayer,
   TeamNumber,
 } from './rooms.types.js';
 
@@ -235,6 +240,37 @@ export class RoomsService {
       return true;
     });
     if (changed) this.changes.next({ code });
+  }
+
+  /**
+   * The host starts a game, in the lobby only: every player must be in a
+   * team, and each team needs TEAM_MIN_PLAYERS (at most TEAM_MAX_PLAYERS is
+   * kept by team:join). `create` writes the game in the same transaction,
+   * under the lock of the room, which then plays: a second start finds it
+   * playing and fails with ROOM_IN_GAME.
+   */
+  async startGame<T>(
+    userId: string,
+    code: string,
+    create: (manager: EntityManager, room: LockedRoom, players: StartingPlayer[]) => Promise<T>,
+  ): Promise<T> {
+    const result = await this.dataSource.transaction(async (manager) => {
+      const room = await this.lockForHost(manager, userId, code);
+      const players = await this.rooms.listPlayers(manager, room.id);
+      if (players.some((player) => player.teamNo === null)) throw playerWithoutTeam();
+      const teamed = players as StartingPlayer[];
+      for (const teamNo of TEAM_NUMBERS) {
+        if (teamed.filter((player) => player.teamNo === teamNo).length < TEAM_MIN_PLAYERS) {
+          throw teamTooSmall();
+        }
+      }
+      const created = await create(manager, room, teamed);
+      await this.rooms.setStatus(manager, room.id, 'playing');
+      await this.rooms.bumpVersion(manager, room.id);
+      return created;
+    });
+    this.changes.next({ code });
+    return result;
   }
 
   /**

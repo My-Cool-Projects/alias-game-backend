@@ -20,6 +20,8 @@ export interface LockedRoom extends NewRoom {
   id: string;
   ownerId: string;
   status: RoomStatus;
+  /** The dictionary version the room plays. */
+  createdAt: Date;
 }
 
 /**
@@ -116,6 +118,7 @@ export class RoomsRepository {
         themeId: true,
         roundSeconds: true,
         targetScore: true,
+        createdAt: true,
       },
       where: { code, status: Not<RoomStatus>('closed') },
       lock: { mode: 'pessimistic_write' },
@@ -135,6 +138,18 @@ export class RoomsRepository {
     return await manager
       .getRepository(RoomPlayer)
       .findOne({ select: { teamNo: true }, where: { roomId, userId } });
+  }
+
+  /** The players of the room with their teams, NULL for who has none. */
+  async listPlayers(
+    manager: EntityManager,
+    roomId: string,
+  ): Promise<{ userId: string; teamNo: TeamNumber | null }[]> {
+    return await manager.getRepository(RoomPlayer).find({
+      select: { userId: true, teamNo: true },
+      where: { roomId },
+      order: { joinedAt: 'ASC', userId: 'ASC' },
+    });
   }
 
   async countPlayers(manager: EntityManager, roomId: string): Promise<number> {
@@ -185,6 +200,10 @@ export class RoomsRepository {
     changes: RoomSettingsChanges,
   ): Promise<void> {
     await manager.getRepository(Room).update({ id: roomId }, changes);
+  }
+
+  async setStatus(manager: EntityManager, roomId: string, status: RoomStatus): Promise<void> {
+    await manager.getRepository(Room).update({ id: roomId }, { status });
   }
 
   /** Marks a change players see; in the transaction of the change. */

@@ -1,5 +1,5 @@
 import { Can } from '@nestjs/authorization';
-import { Logger, UnauthorizedException, UseFilters, type OnModuleDestroy } from '@nestjs/common';
+import { Logger, UseFilters, type OnModuleDestroy } from '@nestjs/common';
 import {
   ConnectedSocket,
   MessageBody,
@@ -29,7 +29,9 @@ import {
   SERVER_EVENTS,
   userRoom,
 } from './game.constants.js';
-import type { GameAck, GameSocketData, RoomKicked, RoomPresence, RoomState } from './game.types.js';
+import { GameService } from './game.service.js';
+import type { GameAck, RoomKicked, RoomPresence, RoomState } from './game.types.js';
+import { requireUserId, userIdOf } from './socket-user.js';
 
 const OK: GameAck = { ok: true };
 
@@ -55,7 +57,10 @@ export class LobbyGateway
   @WebSocketServer()
   server!: Namespace;
 
-  constructor(private readonly rooms: RoomsService) {}
+  constructor(
+    private readonly rooms: RoomsService,
+    private readonly game: GameService,
+  ) {}
 
   afterInit(): void {
     this.changes = this.rooms.changed$.subscribe((change) => void this.passOn(change));
@@ -160,7 +165,10 @@ export class LobbyGateway
     return OK;
   }
 
-  /** Sends this socket the snapshot of the user's room, e.g. after a reconnect. */
+  /**
+   * Sends this socket the snapshot of the user's room, e.g. after a reconnect,
+   * and that of its game while one runs.
+   */
   @Can.Anyone()
   @SubscribeMessage(CLIENT_EVENTS.roomSync)
   async sync(@ConnectedSocket() socket: Socket): Promise<GameAck> {
@@ -169,6 +177,8 @@ export class LobbyGateway
     // Also when the user joined while this socket was connecting.
     await socket.join(roomChannel(room.code));
     socket.emit(SERVER_EVENTS.roomState, await this.stateOf(room));
+    const game = await this.game.findState(room.code);
+    if (game) socket.emit(SERVER_EVENTS.gameState, game);
     return OK;
   }
 
@@ -232,15 +242,4 @@ export class LobbyGateway
       this.logger.error(`Could not tell room ${code} that user ${userId} is offline`, error);
     }
   }
-}
-
-function userIdOf(socket: { data: unknown }): string | undefined {
-  return (socket.data as GameSocketData).session?.userId;
-}
-
-/** The handshake set the session; a socket without one never gets this far. */
-function requireUserId(socket: Socket): string {
-  const userId = userIdOf(socket);
-  if (!userId) throw new UnauthorizedException();
-  return userId;
 }

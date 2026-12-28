@@ -17,14 +17,15 @@ import type { RoundStatus } from './game.types.js';
 
 /**
  * A round: one team's turn, explained by one of its players until the
- * deadline the server set (`endsAt`).
+ * deadline the server set (`endsAt`). It is created `ready`, with its
+ * explainer picked, and starts (`startedAt`) when the explainer says so.
  */
 @Entity('rounds')
 @Index('roundsNumberUq', ['gameId', 'number'], { unique: true })
-// One open round per game.
+// One open round per game: ready, active or paused.
 @Index('roundsOneOpenUq', ['gameId'], {
   unique: true,
-  where: `"status" IN ('active', 'paused')`,
+  where: `"status" IN ('ready', 'active', 'paused')`,
 })
 @Check('roundsStatusCheck', `"status" IN (${sqlStringList(ROUND_STATUSES)})`)
 @Check('roundsNumberCheck', `"number" > 0`)
@@ -32,6 +33,7 @@ import type { RoundStatus } from './game.types.js';
 @Check('roundsSkipsUsedCheck', `"skipsUsed" >= 0`)
 @Check('roundsStreakCheck', `"streak" >= 0`)
 @Check('roundsRemainingMsCheck', `"remainingMs" >= 0`)
+@Check('roundsStartedAtCheck', `("status" = 'ready') = ("startedAt" IS NULL)`)
 export class Round {
   @PrimaryGeneratedColumn('uuid', { name: 'id', primaryKeyConstraintName: 'roundsPk' })
   id!: string;
@@ -70,7 +72,7 @@ export class Round {
   ])
   explainer?: Relation<GamePlayer>;
 
-  @Column({ name: 'status', type: 'varchar', length: 10, default: 'active' })
+  @Column({ name: 'status', type: 'varchar', length: 10, default: 'ready' })
   status!: RoundStatus;
 
   @Column({ name: 'skipsUsed', type: 'smallint', default: 0 })
@@ -80,8 +82,9 @@ export class Round {
   @Column({ name: 'streak', type: 'smallint', default: 0 })
   streak!: number;
 
-  @Column({ name: 'startedAt', type: 'timestamptz', default: () => 'now()' })
-  startedAt!: Date;
+  /** When the explainer started the round; NULL while it is ready. */
+  @Column({ name: 'startedAt', type: 'timestamptz', nullable: true })
+  startedAt!: Date | null;
 
   /** The server's deadline; NULL while the round is paused. */
   @Column({ name: 'endsAt', type: 'timestamptz', nullable: true })

@@ -79,3 +79,9 @@ export interface RoomChange {
   /** The last player left: the room is closed, nobody gets a snapshot. */
   closed?: true;
 }
+
+/** A player of a room starting a game: every one of them is in a team. */
+export interface StartingPlayer {
+  userId: string;
+  teamNo: TeamNumber;
+}

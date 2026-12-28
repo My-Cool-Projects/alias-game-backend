@@ -3,6 +3,7 @@ import type { Namespace } from 'socket.io';
 
 import type { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomChange, RoomView } from '../rooms/rooms.types.js';
+import type { GameService } from './game.service.js';
 import { LobbyGateway } from './lobby.gateway.js';
 
 const ROOM = {
@@ -40,7 +41,8 @@ function fakeServer(onlineUserIds: string[]) {
 function setup(onlineUserIds: string[] = ['alice', 'bob']) {
   const changes = new Subject<RoomChange>();
   const rooms = { changed$: changes, get: vi.fn().mockResolvedValue(ROOM) };
-  const gateway = new LobbyGateway(rooms as unknown as RoomsService);
+  // passOn never asks for the game state.
+  const gateway = new LobbyGateway(rooms as unknown as RoomsService, {} as GameService);
   const { server, calls } = fakeServer(onlineUserIds);
   gateway.server = server;
   gateway.afterInit();

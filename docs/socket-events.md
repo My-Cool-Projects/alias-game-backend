@@ -167,6 +167,47 @@ right after and get no more of its events; the other players get
 }
 ```
 
+### `game:state`
+
+The running game of the room, as its players see it: never the word. The
+room's sockets get it after every change of the game (from `game:start` on),
+and a player's socket on `room:sync` while a game runs.
+
+```ts
+{
+  code: string; // the room's
+  version: number;
+  status: 'active' | 'paused' | 'finished' | 'aborted';
+  winnerTeam: 1 | 2 | null; // null while the game runs, and in a draw
+  startedAt: string; // ISO 8601
+  finishedAt: string | null;
+  teams: { teamNo: 1 | 2; score: number }[];
+  players: {
+    // as the game started; nicknames are in room:state
+    userId: string;
+    teamNo: 1 | 2;
+    left: boolean;
+  }[];
+  round: {
+    // the open round; null when none is open
+    number: number; // 1, 2, ...
+    teamNo: 1 | 2; // whose turn it is: the explainer's team
+    explainerId: string;
+    status: 'ready' | 'active' | 'paused';
+    startedAt: string | null; // null while ready: the explainer has not started it
+    endsAt: string | null; // the server's deadline; null while ready or paused
+    remainingMs: number | null; // time left of a paused round
+    skipsUsed: number;
+  } | null;
+  serverTime: string; // the server's clock when the snapshot was made
+}
+```
+
+`version` is the game's own, apart from `room:state`'s: it goes up with every
+change of the game. **Keep a snapshot only if its `version` is higher than the
+one held.** A round is `ready` from its start until its explainer starts it.
+Count a timer down from `endsAt` against `serverTime`, not the client's clock.
+
 ### `session:revoked`
 
 The socket's session ended; the server disconnects the socket right after
@@ -256,7 +297,8 @@ On a change the room gets `room:state`.
 ### `room:sync`
 
 Asks for the snapshot of the user's room, e.g. after a reconnect. No payload.
-The socket gets `room:state` before the acknowledgement.
+The socket gets `room:state`, and then `game:state` while a game runs, before
+the acknowledgement.
 
 | `code`        | When                    |
 | ------------- | ----------------------- |
@@ -264,7 +306,7 @@ The socket gets `room:state` before the acknowledgement.
 
 ### Host rights
 
-`room:settings`, `room:kick` and `room:host` are for the room's host
+`room:settings`, `room:kick`, `room:host` and `game:start` are for the room's host
 (`hostId` of `room:state`), in the lobby only: host rights end when the game
 starts. Refusals they share:
 
@@ -334,3 +376,27 @@ The room gets `room:state` with the new `hostId`.
 | ------------------- | --------------------------------------------- |
 | `PLAYER_NOT_FOUND`  | The user is not a player of this room.        |
 | `VALIDATION_FAILED` | `userId` is not a user id: `INVALID_USER_ID`. |
+
+### `game:start`
+
+Starts the game of the room. Every player must be in a team, and each team
+needs 2 players (teams may differ in size, up to 6).
+
+```ts
+{
+  code: string;
+}
+```
+
+The room gets `room:state` with `status: 'playing'` and `game:state`: both
+teams at 0, a team picked at random plays first, and round 1 is `ready` with
+its explainer picked at random from that team. The game plays the theme's
+words of the room's dictionary version (as the room was created). The
+lobby's events (`team:join`, the host rights) are then `ROOM_IN_GAME`.
+
+| `code`                | When                                                                        |
+| --------------------- | --------------------------------------------------------------------------- |
+| `PLAYER_WITHOUT_TEAM` | A player of the room has no team.                                           |
+| `TEAM_TOO_SMALL`      | A team has fewer than 2 players.                                            |
+| `NO_WORDS`            | The theme has no word in the room's dictionary version: pick another theme. |
+| `ROOM_IN_GAME`        | The game already runs; of two starts at the same time, one succeeds.        |
