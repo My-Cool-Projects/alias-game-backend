@@ -8,6 +8,7 @@ import { Word } from '../words/word.entity.js';
 import { RoomPlayer } from './room-player.entity.js';
 import { Room } from './room.entity.js';
 import type {
+  LobbyPlayers,
   NewRoom,
   RoomRules,
   RoomSettingsChanges,
@@ -231,8 +232,9 @@ export class RoomsRepository {
     await manager.getRepository(Room).update({ id: roomId }, changes);
   }
 
+  /** Out of the lobby, or back: the room is not waiting to be found abandoned. */
   async setStatus(manager: EntityManager, roomId: string, status: RoomStatus): Promise<void> {
-    await manager.getRepository(Room).update({ id: roomId }, { status });
+    await manager.getRepository(Room).update({ id: roomId }, { status, emptySince: null });
   }
 
   /** Marks a change players see; in the transaction of the change. */
@@ -240,10 +242,73 @@ export class RoomsRepository {
     await manager.getRepository(Room).increment({ id: roomId }, 'version', 1);
   }
 
+  /** Every lobby with the ids of its players. */
+  async findLobbies(): Promise<LobbyPlayers[]> {
+    return (await this.rooms.manager.query(
+      `SELECT r."id", r."code",
+         coalesce(array_agg(p."userId"::text) FILTER (WHERE p."userId" IS NOT NULL), '{}')
+           AS "playerIds"
+       FROM "rooms" r LEFT JOIN "room_players" p ON p."roomId" = r."id"
+       WHERE r."status" = 'lobby'
+       GROUP BY r."id"`,
+    )) as LobbyPlayers[];
+  }
+
+  /** The lobbies were found with nobody online: from now, unless they already were. */
+  async markEmpty(roomIds: string[]): Promise<void> {
+    if (roomIds.length === 0) return;
+    await this.rooms.manager.query(
+      `UPDATE "rooms" SET "emptySince" = now()
+       WHERE "id" = ANY($1::uuid[]) AND "status" = 'lobby' AND "emptySince" IS NULL`,
+      [roomIds],
+    );
+  }
+
+  /** Someone is online in the rooms, or joined them: they are not empty. */
+  async markOccupied(
+    roomIds: string[],
+    manager: EntityManager = this.rooms.manager,
+  ): Promise<void> {
+    if (roomIds.length === 0) return;
+    await manager.query(
+      `UPDATE "rooms" SET "emptySince" = NULL
+       WHERE "id" = ANY($1::uuid[]) AND "emptySince" IS NOT NULL`,
+      [roomIds],
+    );
+  }
+
+  /** The lobbies empty for at least `afterMs`. */
+  async findAbandoned(afterMs: number): Promise<{ id: string; code: string }[]> {
+    return (await this.rooms.manager.query(
+      `SELECT "id", "code" FROM "rooms"
+       WHERE "status" = 'lobby' AND "emptySince" <= now() - $1 * interval '1 millisecond'`,
+      [afterMs],
+    )) as { id: string; code: string }[];
+  }
+
+  /**
+   * Locks the room if it is still a lobby empty for at least `afterMs`: a
+   * player may have joined, or a game started, since it was found.
+   */
+  async lockAbandoned(manager: EntityManager, roomId: string, afterMs: number): Promise<boolean> {
+    const rows = (await manager.query(
+      `SELECT 1 FROM "rooms"
+       WHERE "id" = $1 AND "status" = 'lobby' AND "emptySince" <= now() - $2 * interval '1 millisecond'
+       FOR UPDATE`,
+      [roomId, afterMs],
+    )) as unknown[];
+    return rows.length === 1;
+  }
+
+  /** Takes every player out of the room. */
+  async deletePlayers(manager: EntityManager, roomId: string): Promise<void> {
+    await manager.getRepository(RoomPlayer).delete({ roomId });
+  }
+
   /** Closes the room at the database's time; its code stays taken. */
   async close(manager: EntityManager, roomId: string): Promise<void> {
     await manager
       .getRepository(Room)
-      .update({ id: roomId }, { status: 'closed', closedAt: () => 'now()' });
+      .update({ id: roomId }, { status: 'closed', closedAt: () => 'now()', emptySince: null });
   }
 }

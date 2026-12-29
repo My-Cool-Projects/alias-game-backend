@@ -13,6 +13,7 @@ import { generateRoomCode } from './room-code.js';
 import type { Room } from './room.entity.js';
 import {
   DEFAULT_ROOM_RULES,
+  ROOM_ABANDONED_AFTER_MS,
   ROOM_CODE_ATTEMPTS,
   ROOM_MAX_PLAYERS,
   TEAM_MAX_PLAYERS,
@@ -34,6 +35,7 @@ import {
 } from './rooms.errors.js';
 import { RoomsRepository, type LockedRoom } from './rooms.repository.js';
 import type {
+  LobbyPlayers,
   NewRoom,
   RoomChange,
   RoomSettingsChanges,
@@ -135,6 +137,8 @@ export class RoomsService {
           throw roomFull();
         }
         await this.rooms.insertPlayer(manager, room.id, userId);
+        // Not abandoned: the new player has yet to connect.
+        await this.rooms.markOccupied([room.id], manager);
         await this.rooms.bumpVersion(manager, room.id);
         joined = true;
       });
@@ -166,6 +170,41 @@ export class RoomsService {
       return false;
     });
     this.changes.next({ code, left: userId, ...(closed && { closed }) });
+  }
+
+  /** Every lobby with its players, for the maintenance job. */
+  async findLobbies(): Promise<LobbyPlayers[]> {
+    return await this.rooms.findLobbies();
+  }
+
+  /**
+   * Closes the lobbies nobody plays in (technical spec, A9). `online`: the
+   * players of `lobbies` with a socket connected, read just before. A lobby
+   * with none of its players online is marked empty, if it was not yet; one
+   * with someone online is not empty any more. A lobby empty for
+   * ROOM_ABANDONED_AFTER_MS is closed, its players out of it, so they may
+   * join another room. Gives the codes of the rooms it closed.
+   */
+  async closeAbandoned(lobbies: LobbyPlayers[], online: ReadonlySet<string>): Promise<string[]> {
+    const occupied = (lobby: LobbyPlayers) => lobby.playerIds.some((id) => online.has(id));
+    await this.rooms.markOccupied(lobbies.filter(occupied).map((lobby) => lobby.id));
+    await this.rooms.markEmpty(
+      lobbies.filter((lobby) => !occupied(lobby)).map((lobby) => lobby.id),
+    );
+
+    const closed: string[] = [];
+    for (const { id, code } of await this.rooms.findAbandoned(ROOM_ABANDONED_AFTER_MS)) {
+      const done = await this.dataSource.transaction(async (manager) => {
+        if (!(await this.rooms.lockAbandoned(manager, id, ROOM_ABANDONED_AFTER_MS))) return false;
+        await this.rooms.deletePlayers(manager, id);
+        await this.rooms.close(manager, id);
+        return true;
+      });
+      if (!done) continue;
+      closed.push(code);
+      this.changes.next({ code, closed: true });
+    }
+    return closed;
   }
 
   /**

@@ -559,6 +559,12 @@ game runs, before the acknowledgement. The explainer of a running round also get
 | ------------- | ----------------------- |
 | `NOT_IN_ROOM` | The user is in no room. |
 
+A lobby none of whose players has been online for 30 minutes is closed by
+the server's clean-up (every 5 minutes), its players out of it: a client
+that comes back after that gets `NOT_IN_ROOM`, and `GET /api/v1/me/room`
+answers 204. The players are told nothing, none of them is connected. A room
+with a running game is never closed this way.
+
 ### Host rights
 
 `room:settings`, `room:kick`, `room:host` and `game:start` are for the room's host

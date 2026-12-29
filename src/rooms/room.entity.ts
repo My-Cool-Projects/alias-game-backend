@@ -42,6 +42,10 @@ import type { RoomRules, RoomStatus, RoundSeconds } from './rooms.types.js';
 @Check('roomsVersionCheck', `"version" >= 0`)
 // A room is closed exactly when it has a closing time.
 @Check('roomsClosedAtCheck', `("status" = 'closed') = ("closedAt" IS NOT NULL)`)
+// Only a lobby waits to be found abandoned.
+@Check('roomsEmptySinceCheck', `"emptySince" IS NULL OR "status" = 'lobby'`)
+// The lobbies nobody is online in, the longest empty first.
+@Index('roomsEmptySinceIdx', ['emptySince'], { where: `"emptySince" IS NOT NULL` })
 export class Room {
   @PrimaryGeneratedColumn('uuid', { name: 'id', primaryKeyConstraintName: 'roomsPk' })
   id!: string;
@@ -106,6 +110,14 @@ export class Room {
 
   @Column({ name: 'closedAt', type: 'timestamptz', nullable: true })
   closedAt!: Date | null;
+
+  /**
+   * Since when none of the lobby's players is online, as the maintenance job
+   * last found it; null while someone is, or the room is not in its lobby.
+   * The job closes a lobby empty for 30 minutes.
+   */
+  @Column({ name: 'emptySince', type: 'timestamptz', nullable: true })
+  emptySince!: Date | null;
 
   @OneToMany(() => RoomPlayer, (player) => player.room)
   players?: Relation<RoomPlayer[]>;

@@ -69,3 +69,12 @@ export const SIGN_IN_FAILURES_PER_EMAIL = { limit: 5, ttl: 15 * 60_000 } as cons
 
 /** Account emails (activation, password reset, email change) to one address in a window. */
 export const EMAILS_PER_ADDRESS = { limit: 5, ttl: 15 * 60_000 } as const;
+
+/**
+ * How long an expired link or refresh token family is kept before the
+ * maintenance job deletes it: a link opened a little late still answers that
+ * it expired, not that it is unknown.
+ */
+export const EXPIRED_TOKENS_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+/** Rows of each table the job deletes in one run, so its statements stay short. */
+export const EXPIRED_TOKENS_BATCH = 1_000;

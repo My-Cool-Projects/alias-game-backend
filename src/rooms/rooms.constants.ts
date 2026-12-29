@@ -61,3 +61,9 @@ export const ROOMS_ERROR_CODES = {
   playerWithoutTeam: 'PLAYER_WITHOUT_TEAM',
   teamTooSmall: 'TEAM_TOO_SMALL',
 } as const;
+
+/**
+ * A lobby none of whose players has been online this long is abandoned, and
+ * the maintenance job closes it (decision of 29.12.2026).
+ */
+export const ROOM_ABANDONED_AFTER_MS = 30 * 60 * 1000;
