@@ -473,6 +473,14 @@ by itself).
 | `SESSION_REPLACED` | The account signed in on another device or browser.                             | Tells the user, and does not reconnect: the session is over here. |
 | `SESSION_ENDED`    | The session signed out, or every session of the account ended (password reset). | Signs the user out.                                               |
 
+During a game, a sign-in on another device counts as the player's absence
+until the new device connects; there is no pause of its own for it. An
+explainer has 20 seconds, while the round runs on (a team of two pauses, as
+for any team below two connected players). The new device gets the room's
+events from its connection; `room:sync` gives it `game:state`, and the
+explainer the word on the screen (which also comes as `word:assigned` when
+a paused game runs on). The round's deadline and the score do not change.
+
 ## Client to server
 
 Who may send them: any signed-in user, the host events only the room's host;
