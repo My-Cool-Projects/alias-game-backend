@@ -51,8 +51,8 @@ export interface GameRoomKit {
   insertPlayer(nickname: string): Promise<Player>;
   /** A POST to the REST API as the player. */
   rest(player: Player, path: string): request.Test;
-  /** A connected game socket of the player. */
-  connect(player: Player, instance?: Instance): Promise<Socket>;
+  /** A connected game socket of the player, on any instance (one in a process of its own too). */
+  connect(player: Player, instance?: Pick<Instance, 'url'>): Promise<Socket>;
   /**
    * A room of the first player, with the players in the teams given (null:
    * no team), and a socket of each, every other one on the second instance.
@@ -92,7 +92,7 @@ export async function startGameRoom(words: string[]): Promise<GameRoomKit> {
       .post(`/api/v1${path}`)
       .set('Authorization', `Bearer ${player.token}`);
 
-  const connect = async (player: Player, instance = first) => {
+  const connect = async (player: Player, instance: Pick<Instance, 'url'> = first) => {
     const socket = io(instance.url, {
       transports: ['websocket'],
       reconnection: false,
