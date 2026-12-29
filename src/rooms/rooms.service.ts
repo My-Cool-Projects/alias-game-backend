@@ -9,6 +9,7 @@ import {
   ValidationErrorCode,
   validationFailed,
 } from '../common/index.js';
+import { MaintenanceModeService } from '../settings/maintenance-mode.service.js';
 import { generateRoomCode } from './room-code.js';
 import type { Room } from './room.entity.js';
 import {
@@ -64,10 +65,12 @@ export class RoomsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly rooms: RoomsRepository,
+    private readonly maintenance: MaintenanceModeService,
   ) {}
 
-  /** Creates a room with the user as its host and first player. */
+  /** Creates a room with the user as its host and first player; none in the maintenance mode. */
   async create(userId: string, settings: NewRoom): Promise<RoomView> {
+    await this.maintenance.assertOff();
     if (!(await this.rooms.isThemePlayable(settings.themeId, settings.language))) {
       throw validationFailed([{ field: 'themeId', code: ValidationErrorCode.THEME_NOT_PLAYABLE }]);
     }

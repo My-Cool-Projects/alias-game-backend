@@ -11,6 +11,7 @@ import { TEAM_MIN_PLAYERS, TEAM_NUMBERS } from '../rooms/rooms.constants.js';
 import { notInRoom } from '../rooms/rooms.errors.js';
 import { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomRules, TeamNumber } from '../rooms/rooms.types.js';
+import { MaintenanceModeService } from '../settings/maintenance-mode.service.js';
 import { StatsService } from '../stats/stats.service.js';
 import { isCorrectAnswer } from '../words/answer.js';
 import { GamePoolService } from '../words/game-pool.service.js';
@@ -92,6 +93,7 @@ export class GameService {
     private readonly timers: RoundTimers,
     private readonly chat: ChatService,
     private readonly stats: StatsService,
+    private readonly maintenance: MaintenanceModeService,
   ) {}
 
   /**
@@ -100,8 +102,10 @@ export class GameService {
    * random team plays first, and round 1 waits, ready, for an explainer picked
    * from that team. The word pool is filled in the same transaction, so a
    * theme without words in the room's dictionary version starts nothing.
+   * No game starts in the maintenance mode; running ones finish.
    */
   async start(userId: string, code: string): Promise<void> {
+    await this.maintenance.assertOff();
     await this.rooms.startGame(userId, code, async (manager, room, players) => {
       const gameId = await this.games.insertGame(manager, room.id, players);
       await this.prepareRound(manager, gameId, 1, pickFirstTeam());

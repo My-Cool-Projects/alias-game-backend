@@ -18,6 +18,20 @@ npm run admin:create -- --email admin@example.com --nickname Admin
 The password is asked twice and not shown. The account is activated at once.
 In a built image, run `npm run admin:create:prod -- ...` instead (no build step).
 
+## Maintenance mode
+
+Before planned work, turn the maintenance mode on, with the database and Redis
+settings of the target environment:
+
+```bash
+npm run maintenance -- on      # or off, or status
+```
+
+While it is on, no room is created and no game starts (`MAINTENANCE_MODE`);
+lobbies stay open and running games finish. The running instances warn their
+players at once (`server:maintenance`). In a built image, run
+`npm run maintenance:prod -- on` instead (no build step).
+
 ## Fill the dictionary
 
 Themes and words are managed by an admin through the API (see Swagger UI at
