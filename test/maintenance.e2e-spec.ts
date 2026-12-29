@@ -186,4 +186,57 @@ describe('Maintenance (e2e)', () => {
       ),
     ).toBe('closed');
   });
+
+  describe('expired tokens', () => {
+    /** An email link of Alice that expires `days` from now (negative: expired). */
+    const insertLink = async (days: number) => {
+      const [{ id }] = (await dataSource.query(
+        `INSERT INTO "email_tokens" ("userId", "purpose", "tokenHash", "expiresAt")
+         VALUES ($1, 'passwordReset', md5(random()::text) || md5(random()::text),
+           now() + $2 * interval '1 day')
+         RETURNING "id"`,
+        [alice.id, days],
+      )) as [{ id: string }];
+      return id;
+    };
+
+    /** A refresh token family of Alice, with one token, that expires `days` from now. */
+    const insertFamily = async (days: number) => {
+      const id = `family-${days}`;
+      await dataSource.query(
+        `INSERT INTO "refresh_token_families" ("id", "userId", "createdAt", "expiresAt")
+         VALUES ($1, $2, now() - interval '40 days', now() + $3 * interval '1 day')`,
+        [id, alice.id, days],
+      );
+      await dataSource.query(
+        `INSERT INTO "refresh_tokens" ("id", "familyId", "createdAt", "expiresAt")
+         VALUES ($1, $1, now() - interval '40 days', now() + $2 * interval '1 day')`,
+        [id, days],
+      );
+      return id;
+    };
+
+    const ids = async (table: string, among: string[]) =>
+      (
+        (await dataSource.query(`SELECT "id" FROM "${table}" WHERE "id" = ANY($1) ORDER BY "id"`, [
+          among,
+        ])) as { id: string }[]
+      ).map((row) => row.id);
+
+    it('deletes links and refresh token families expired over a week ago', async () => {
+      const links = [await insertLink(-8), await insertLink(-6), await insertLink(1)];
+      const families = [await insertFamily(-8), await insertFamily(-6), await insertFamily(1)];
+
+      await maintenance.cleanUp();
+
+      expect(await ids('email_tokens', links)).toEqual([links[1], links[2]].sort());
+      expect(await ids('refresh_token_families', families)).toEqual(
+        [families[1], families[2]].sort(),
+      );
+      // The tokens of a family go with it.
+      expect(await ids('refresh_tokens', families)).toEqual([families[1], families[2]].sort());
+      // Alice's own sign-in is untouched.
+      await myRoom(alice).expect(204);
+    });
+  });
 });

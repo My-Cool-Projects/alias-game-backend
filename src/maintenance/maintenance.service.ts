@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { Queue } from 'bullmq';
 
+import { ExpiredTokens } from '../auth/expired-tokens.service.js';
 import type { AppConfig } from '../config/config.types.js';
 import { AbandonedRooms } from '../game/abandoned-rooms.js';
 import {
@@ -15,7 +16,7 @@ import {
 
 /**
  * The clean-up the `maintenance` queue runs every CLEAN_UP_EVERY_MS: lobbies
- * nobody is online in close. The schedule is a BullMQ job scheduler, one
+ * nobody is online in close, and expired tokens go. The schedule is a BullMQ job scheduler, one
  * for all instances, so a run happens once whatever the number of instances;
  * each instance sets it on start, with MAINTENANCE_JOBS_ENABLED, and removes
  * it without.
@@ -27,6 +28,7 @@ export class MaintenanceService implements OnApplicationBootstrap {
 
   constructor(
     private readonly abandonedRooms: AbandonedRooms,
+    private readonly expiredTokens: ExpiredTokens,
     @InjectQueue(MAINTENANCE_QUEUE) private readonly queue: Queue,
     @Inject(ConfigService) config: AppConfig,
   ) {
@@ -49,8 +51,16 @@ export class MaintenanceService implements OnApplicationBootstrap {
     }
   }
 
-  /** One clean-up run. */
+  /** One clean-up run: a part that fails does not stop the other, and fails the run. */
   async cleanUp(): Promise<void> {
-    await this.abandonedRooms.closeAbandoned();
+    const results = await Promise.allSettled([
+      this.abandonedRooms.closeAbandoned(),
+      this.expiredTokens.deleteExpired(),
+    ]);
+    const failures = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason as unknown] : [],
+    );
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, 'Maintenance clean-up failed');
   }
 }

@@ -18,6 +18,7 @@ import { EmailChangeService } from './email-change.service.js';
 import { EmailRateLimits } from './email-rate-limits.service.js';
 import { EmailToken } from './email-token.entity.js';
 import { EmailTokensRepository } from './email-tokens.repository.js';
+import { ExpiredTokens } from './expired-tokens.service.js';
 import { LoginService } from './login.service.js';
 import { PasswordChangeController } from './password-change.controller.js';
 import { PasswordChangeService } from './password-change.service.js';
@@ -69,8 +70,10 @@ import { SessionTokensService } from './session-tokens.service.js';
     RefreshTokensStore,
     RolePolicy,
     EmailRateLimits,
+    ExpiredTokens,
   ],
   // For the game gateway: which sessions ended, to close their sockets.
-  exports: [ActiveSessionService],
+  // For the maintenance job: expired tokens go.
+  exports: [ActiveSessionService, ExpiredTokens],
 })
 export class AuthModule {}

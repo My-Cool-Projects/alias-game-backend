@@ -107,7 +107,8 @@ export class EnvironmentVariables {
   THROTTLE_ENABLED: boolean = true;
 
   /**
-   * The scheduled clean-up of the `maintenance` queue (abandoned lobbies).
+   * The scheduled clean-up of the `maintenance` queue (abandoned lobbies,
+   * expired tokens).
    * Tests turn it off and run it themselves.
    */
   @Transform(toBoolean)

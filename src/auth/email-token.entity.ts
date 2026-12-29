@@ -22,6 +22,8 @@ import type { EmailTokenPurpose } from './auth.types.js';
  */
 @Entity('email_tokens')
 @Index('emailTokensUserIdx', ['userId'])
+// The expired links the maintenance job deletes.
+@Index('emailTokensExpiresAtIdx', ['expiresAt'])
 @Check('emailTokensPurposeCheck', `"purpose" IN (${sqlStringList(EMAIL_TOKEN_PURPOSES)})`)
 // The new address goes with an email change link, and with no other.
 @Check(
