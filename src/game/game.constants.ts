@@ -39,6 +39,8 @@ export const SERVER_EVENTS = {
   sessionRevoked: 'session:revoked',
   /** This instance is stopping: its sockets close and reconnect to another one. */
   serverRestarting: 'server:restarting',
+  /** The maintenance mode went on or off; on connection too while it is on. */
+  serverMaintenance: 'server:maintenance',
   /** The full lobby snapshot, with its version. */
   roomState: 'room:state',
   /** A player's first socket connected or last one disconnected. */

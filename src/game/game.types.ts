@@ -42,6 +42,11 @@ export interface RoomKicked {
   code: string;
 }
 
+/** `server:maintenance`: the maintenance mode is on (no new room, no new game) or off. */
+export interface ServerMaintenance {
+  enabled: boolean;
+}
+
 /** What the game channel keeps on a socket (`socket.data`). */
 export interface GameSocketData {
   /** Set at the handshake (GameGateway): the session the socket belongs to. */

@@ -456,6 +456,27 @@ backoff, and sends `room:sync`.
 }
 ```
 
+### `server:maintenance`
+
+The maintenance mode went on or off, on every socket of every instance. A
+socket that connects while it is on gets `{ enabled: true }` too; while it is
+off a new socket gets nothing, so a client that has not seen the event counts
+the mode as off.
+
+```ts
+{
+  enabled: boolean;
+}
+```
+
+While it is on, `game:start` is refused with `MAINTENANCE_MODE`, and so is
+`POST /rooms` (HTTP 503). The rest goes on: lobbies stay open (joining,
+teams, settings, the chat) and running games finish, so the client shows a
+warning (its text is the frontend's, in the interface language) rather than
+stopping the player. `{ enabled: false }`: the warning goes, rooms and games
+start again. The same event may come twice (an administrator repeats the
+command): it says what the mode is, not that it changed.
+
 ### `session:revoked`
 
 The socket's session ended; the server disconnects the socket right after
@@ -669,6 +690,7 @@ lobby's events (`team:join`, the host rights) are then `ROOM_IN_GAME`.
 | `TEAM_TOO_SMALL`      | A team has fewer than 2 players.                                            |
 | `NO_WORDS`            | The theme has no word in the room's dictionary version: pick another theme. |
 | `ROOM_IN_GAME`        | The game already runs; of two starts at the same time, one succeeds.        |
+| `MAINTENANCE_MODE`    | The server is under maintenance (`server:maintenance`): no game starts.     |
 
 ### `round:start`
 

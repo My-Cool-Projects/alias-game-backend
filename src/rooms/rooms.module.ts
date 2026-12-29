@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { SettingsModule } from '../settings/settings.module.js';
 import { Word } from '../words/word.entity.js';
 import { MeRoomController } from './me-room.controller.js';
 import { RoomPlayer } from './room-player.entity.js';
@@ -12,7 +13,8 @@ import { RoomsService } from './rooms.service.js';
 /** Rooms: the lobby, its players and teams. */
 @Module({
   // Word: whether a theme has words to play, without depending on WordsModule.
-  imports: [TypeOrmModule.forFeature([Room, RoomPlayer, Word])],
+  // SettingsModule: no room is created in the maintenance mode.
+  imports: [TypeOrmModule.forFeature([Room, RoomPlayer, Word]), SettingsModule],
   controllers: [RoomsController, MeRoomController],
   providers: [RoomsRepository, RoomsService],
   // The game channel: lobby events and the changes it passes on.

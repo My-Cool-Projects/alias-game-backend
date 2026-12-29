@@ -10,6 +10,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -59,6 +60,11 @@ export class RoomsController {
   @ApiConflictResponse({
     type: ErrorResponseDto,
     description: 'code ALREADY_IN_ROOM: the user is in a room; they leave it first.',
+  })
+  @ApiServiceUnavailableResponse({
+    type: ErrorResponseDto,
+    description:
+      'code MAINTENANCE_MODE: the server is under maintenance; no room is created until it ends.',
   })
   async create(@CurrentUser() user: User, @Body() body: CreateRoomDto): Promise<RoomDto> {
     const room = await this.rooms.create(user.id, {

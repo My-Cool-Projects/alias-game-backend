@@ -58,11 +58,14 @@ describe('Health checks (e2e)', () => {
     let app: INestApplication<App>;
 
     beforeAll(async () => {
-      const brokenRedis = {
-        ping: () => Promise.reject(new Error('Connection is closed.')),
+      const closed = () => Promise.reject(new Error('Connection is closed.'));
+      const connection = {
         quit: () => Promise.resolve('OK'),
         disconnect: () => undefined,
       };
+      // The maintenance mode listens on a connection of its own.
+      const subscriber = { ...connection, on: () => subscriber, subscribe: closed };
+      const brokenRedis = { ...connection, ping: closed, duplicate: () => subscriber };
       app = await startApp(brokenRedis);
     });
 
