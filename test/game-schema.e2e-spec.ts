@@ -284,7 +284,7 @@ describe('Game schema (e2e)', () => {
   });
 
   describe('round words', () => {
-    it('shows one pending word at a time, each word once per round', async () => {
+    it('shows one pending word at a time, and a skipped word again', async () => {
       const roundId = await insertRound(await insertGame());
       const first = await showWord(roundId);
 
@@ -295,8 +295,8 @@ describe('Game schema (e2e)', () => {
         `UPDATE "round_words" SET "result" = 'skipped', "resolvedAt" = now() WHERE "id" = $1`,
         [first],
       );
-      expect(await violation(showWord(roundId))).toBe('roundWordsWordUq');
-      await showWord(roundId, { wordId: otherWordId });
+      // A skipped word is back in the deck: it may come up again in its round.
+      await showWord(roundId);
     });
 
     it.each([
