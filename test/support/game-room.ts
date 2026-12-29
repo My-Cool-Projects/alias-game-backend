@@ -36,6 +36,7 @@ export async function timerJob(
 /** A signed-in, activated player. */
 export interface Player {
   id: string;
+  email: string;
   token: string;
 }
 
@@ -52,6 +53,8 @@ export interface GameRoomKit {
   dataSource: DataSource;
   themeId: number;
   insertPlayer(nickname: string): Promise<Player>;
+  /** The player signs in again, as on another device: the session of `player.token` ends. */
+  signIn(player: Player): Promise<Player>;
   /** A POST to the REST API as the player. */
   rest(player: Player, path: string): request.Test;
   /** A connected game socket of the player, on any instance (one in a process of its own too). */
@@ -96,6 +99,14 @@ export async function startGameRoom(words: string[]): Promise<GameRoomKit> {
       .post(`/api/v1${path}`)
       .set('Authorization', `Bearer ${player.token}`);
 
+  const signIn = async (email: string) => {
+    const { body } = await request(first.app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password: PASSWORD })
+      .expect(200);
+    return (body as { accessToken: string }).accessToken;
+  };
+
   const connect = async (player: Player, instance: Pick<Instance, 'url'> = first) => {
     const socket = io(instance.url, {
       transports: ['websocket'],
@@ -123,11 +134,10 @@ export async function startGameRoom(words: string[]): Promise<GameRoomKit> {
          VALUES ($1, $2::varchar, lower($2::varchar), 'player', now(), $3, now()) RETURNING "id"`,
         [email, nickname, passwordHash],
       )) as [{ id: string }];
-      const { body } = await request(first.app.getHttpServer())
-        .post('/api/v1/auth/login')
-        .send({ email, password: PASSWORD })
-        .expect(200);
-      return { id, token: (body as { accessToken: string }).accessToken };
+      return { id, email, token: await signIn(email) };
+    },
+    async signIn(player) {
+      return { ...player, token: await signIn(player.email) };
     },
     async lobby(teams, settings = {}) {
       const host = teams[0]![0];
