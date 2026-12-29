@@ -335,11 +335,8 @@ describe('Game recovery (e2e)', () => {
     /** An entry of an instance whose last heartbeat was so long ago, on Redis's clock. */
     const ghost = async (id: string, ms: number) => {
       const [seconds, micros] = await redis.time();
-      await redis.hset(
-        INSTANCES_KEY,
-        id,
-        String(Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000) - ms),
-      );
+      const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
+      await redis.zadd(INSTANCES_KEY, now - ms, id);
     };
 
     it('keeps an entry of every instance, and has a stale one removed and reported once', async () => {
@@ -359,7 +356,7 @@ describe('Game recovery (e2e)', () => {
       expect(lost).toHaveLength(1);
       expect(lost[0]).toBeGreaterThan(0);
       expect(lost[0]).toBeLessThanOrEqual(INSTANCE_STALE_AFTER_MS + 2_000);
-      const entries = Object.keys(await redis.hgetall(INSTANCES_KEY));
+      const entries = await redis.zrange(INSTANCES_KEY, 0, -1);
       expect(entries).toHaveLength(3);
       expect(entries).toContain('fresh');
       expect(entries).not.toContain('dead');

@@ -27,26 +27,6 @@ import { GameService } from './game.service.js';
 /** Deletes the lock only while this instance still holds it. */
 const RELEASE_LOCK = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`;
 
-/**
- * Writes this instance's heartbeat to the registry on Redis's clock, then
- * removes the stale entries and gives their ages (ms). Atomic: each stale
- * entry is removed, and reported, by one instance only.
- */
-const BEAT = `
-local time = redis.call('TIME')
-local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
-redis.call('HSET', KEYS[1], ARGV[1], now)
-local entries = redis.call('HGETALL', KEYS[1])
-local gone = {}
-for i = 1, #entries, 2 do
-  local age = now - tonumber(entries[i + 1])
-  if age > tonumber(ARGV[2]) then
-    redis.call('HDEL', KEYS[1], entries[i])
-    gone[#gone + 1] = age
-  end
-end
-return gone`;
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -170,13 +150,7 @@ export class GameRecovery implements OnApplicationBootstrap, OnModuleDestroy {
   async beat(): Promise<void> {
     try {
       await this.redis.set(HEARTBEAT_KEY, String(Date.now()));
-      const ages = (await this.redis.eval(
-        BEAT,
-        1,
-        INSTANCES_KEY,
-        this.instanceId,
-        String(INSTANCE_STALE_AFTER_MS),
-      )) as number[];
+      const ages = await this.beatRegistry();
       if (ages.length === 0) return;
       // Sockets could come back to this instance only once it was up.
       const goneForMs = Math.min(...ages, Date.now() - this.startedAt);
@@ -187,6 +161,33 @@ export class GameRecovery implements OnApplicationBootstrap, OnModuleDestroy {
     } catch (error) {
       this.logger.error('Could not write the heartbeat', error);
     }
+  }
+
+  /**
+   * Writes this instance's entry in the registry, on Redis's clock (so the
+   * hosts' clocks do not matter), and removes the stale entries: the ages
+   * (ms) of those this instance removed. ZREM answers 1 to one caller only,
+   * so each stale entry is reported by one instance. An instance that beats
+   * late, between the read and the removal, loses its fresh entry: it writes
+   * it again on its next beat, and the extra presence checks change nothing.
+   */
+  private async beatRegistry(): Promise<number[]> {
+    const [seconds, micros] = await this.redis.time();
+    const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
+    await this.redis.zadd(INSTANCES_KEY, now, this.instanceId);
+    const stale = await this.redis.zrangebyscore(
+      INSTANCES_KEY,
+      '-inf',
+      `(${now - INSTANCE_STALE_AFTER_MS}`,
+      'WITHSCORES',
+    );
+    const ages: number[] = [];
+    for (let index = 0; index < stale.length; index += 2) {
+      if ((await this.redis.zrem(INSTANCES_KEY, stale[index]!)) === 1) {
+        ages.push(now - Number(stale[index + 1]));
+      }
+    }
+    return ages;
   }
 
   /** Waits while another instance checks (the lock expires on its own if it died). */
