@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 
 import type { Redis } from 'ioredis';
+import { Subject, type Observable } from 'rxjs';
 
 import { REDIS_CLIENT } from '../redis/redis.module.js';
 import {
@@ -16,6 +17,8 @@ import {
   DOWNTIME_EXTEND_AFTER_MS,
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_KEY,
+  INSTANCE_STALE_AFTER_MS,
+  INSTANCES_KEY,
   RECOVERY_LOCK_KEY,
   RECOVERY_LOCK_MS,
 } from './game.constants.js';
@@ -23,6 +26,26 @@ import { GameService } from './game.service.js';
 
 /** Deletes the lock only while this instance still holds it. */
 const RELEASE_LOCK = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`;
+
+/**
+ * Writes this instance's heartbeat to the registry on Redis's clock, then
+ * removes the stale entries and gives their ages (ms). Atomic: each stale
+ * entry is removed, and reported, by one instance only.
+ */
+const BEAT = `
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+redis.call('HSET', KEYS[1], ARGV[1], now)
+local entries = redis.call('HGETALL', KEYS[1])
+local gone = {}
+for i = 1, #entries, 2 do
+  local age = now - tonumber(entries[i + 1])
+  if age > tonumber(ARGV[2]) then
+    redis.call('HDEL', KEYS[1], entries[i])
+    gone[#gone + 1] = age
+  end
+end
+return gone`;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -39,12 +62,28 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * A rolling restart keeps a heartbeat fresh and changes nothing. One instance
  * checks at a time, under a Redis lock; the game's timers wait for it, so a
  * deadline passed during the downtime is moved before it ends a round.
+ *
+ * Each instance also keeps an entry of its own in a registry (INSTANCES_KEY):
+ * an instance that dies unseen (SIGKILL, a lost host) takes its sockets with
+ * it, and no disconnect tells the others. The instance that finds its entry
+ * stale removes it and reports it (`instancesLost$`), so who is connected is
+ * checked in every running game. A stopping instance leaves its entry too:
+ * the presence checks of its sockets are left to the others.
  */
 @Injectable()
 export class GameRecovery implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(GameRecovery.name);
   private heartbeat: NodeJS.Timeout | undefined;
   private started: Promise<void> | undefined;
+  private readonly startedAt = Date.now();
+  private readonly instanceId = randomUUID();
+  private readonly lost = new Subject<number>();
+
+  /**
+   * An instance died unseen: how long its sockets have been gone (ms), as far
+   * as this instance could have seen them come back elsewhere.
+   */
+  readonly instancesLost$: Observable<number> = this.lost.asObservable();
 
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
@@ -57,6 +96,7 @@ export class GameRecovery implements OnApplicationBootstrap, OnModuleDestroy {
 
   onModuleDestroy(): void {
     this.stopHeartbeat();
+    this.lost.complete();
   }
 
   /** Checks for a downtime once, then keeps the heartbeat. */
@@ -126,9 +166,24 @@ export class GameRecovery implements OnApplicationBootstrap, OnModuleDestroy {
     this.heartbeat.unref();
   }
 
-  private async beat(): Promise<void> {
+  /** Writes both heartbeats and reports the instances found gone. Public for tests. */
+  async beat(): Promise<void> {
     try {
       await this.redis.set(HEARTBEAT_KEY, String(Date.now()));
+      const ages = (await this.redis.eval(
+        BEAT,
+        1,
+        INSTANCES_KEY,
+        this.instanceId,
+        String(INSTANCE_STALE_AFTER_MS),
+      )) as number[];
+      if (ages.length === 0) return;
+      // Sockets could come back to this instance only once it was up.
+      const goneForMs = Math.min(...ages, Date.now() - this.startedAt);
+      this.logger.warn(
+        `${ages.length} instance(s) stopped writing a heartbeat: checking the running games`,
+      );
+      this.lost.next(goneForMs);
     } catch (error) {
       this.logger.error('Could not write the heartbeat', error);
     }

@@ -132,6 +132,17 @@ export class GameRepository {
       .update({ gameId, userId: In([...userIds]) }, { leftAt: left ? () => 'now()' : null });
   }
 
+  /** The codes of the rooms whose games run (active or paused), for a presence check of each. */
+  async findRunningCodes(): Promise<string[]> {
+    const rows = await this.games
+      .createQueryBuilder('game')
+      .innerJoin('game.room', 'room')
+      .select('room.code', 'code')
+      .where('game.status IN (:...statuses)', { statuses: [...RUNNING_GAME_STATUSES] })
+      .getRawMany<{ code: string }>();
+    return rows.map(({ code }) => code);
+  }
+
   /** The ids of the running games (active or paused), for a recovery on start. */
   async findRunningIds(): Promise<string[]> {
     const games = await this.games.find({
@@ -287,18 +298,22 @@ export class GameRepository {
 
   /**
    * Gives the explainer of the open round so many seconds to come back, and
-   * the time; null seconds: they are back.
+   * the time; null seconds: they are back. `goneForMs`: they have been gone
+   * that long already (their instance died unseen), counted off the seconds,
+   * down to now at the earliest.
    */
   async setExplainerAway(
     manager: EntityManager,
     roundId: string,
     seconds: number | null,
+    goneForMs = 0,
   ): Promise<Date | null> {
     const [rows] = (await manager.query(
-      `UPDATE "rounds" SET "explainerAwayUntil" = now() + make_interval(secs => $2::integer)
+      `UPDATE "rounds" SET "explainerAwayUntil" = CASE WHEN $2::integer IS NULL THEN NULL
+         ELSE greatest(now(), now() + make_interval(secs => $2::integer - $3::integer / 1000.0)) END
        WHERE "id" = $1
        RETURNING "explainerAwayUntil"`,
-      [roundId, seconds],
+      [roundId, seconds, goneForMs],
     )) as [{ explainerAwayUntil: Date | null }[], number];
     return rows[0]!.explainerAwayUntil;
   }

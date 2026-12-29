@@ -23,6 +23,7 @@ import { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomChange } from '../rooms/rooms.types.js';
 import { ChatMessageDto } from './dto/chat-message.dto.js';
 import { GameAckFilter } from './game-ack.filter.js';
+import { GameRecovery } from './game-recovery.service.js';
 import {
   CLIENT_EVENTS,
   GAME_NAMESPACE,
@@ -71,6 +72,7 @@ export class PlayGateway
   private readonly logger = new Logger(PlayGateway.name);
   private changes: Subscription | undefined;
   private roomChanges: Subscription | undefined;
+  private lostInstances: Subscription | undefined;
   /** Stopping: sockets that go here reconnect elsewhere, and their new connection checks the game. */
   private shuttingDown = false;
 
@@ -80,16 +82,21 @@ export class PlayGateway
   constructor(
     private readonly game: GameService,
     private readonly rooms: RoomsService,
+    private readonly recovery: GameRecovery,
   ) {}
 
   afterInit(): void {
     this.changes = this.game.changed$.subscribe((change) => void this.passOn(change));
     this.roomChanges = this.rooms.changed$.subscribe((change) => this.onRoomChange(change));
+    this.lostInstances = this.recovery.instancesLost$.subscribe(
+      (goneForMs) => void this.checkEveryGame(goneForMs),
+    );
   }
 
   onModuleDestroy(): void {
     this.changes?.unsubscribe();
     this.roomChanges?.unsubscribe();
+    this.lostInstances?.unsubscribe();
   }
 
   /** Tells this instance's sockets it stops, then closes them a batch at a time. */
@@ -225,11 +232,25 @@ export class PlayGateway
   }
 
   /**
+   * An instance died unseen, its sockets with it: every running game is told
+   * who is connected, one after another. `goneForMs`: how long ago.
+   */
+  private async checkEveryGame(goneForMs: number): Promise<void> {
+    try {
+      for (const code of await this.game.findRunningCodes()) {
+        await this.checkPresence(code, goneForMs);
+      }
+    } catch (error) {
+      this.logger.error('Could not check the running games for a lost instance', error);
+    }
+  }
+
+  /**
    * Tells the room's running game which of its players have a socket, on any
    * instance, until that changes nothing: who is connected is read before the
    * game's lock, so a change made on a stale reading is put right by the next.
    */
-  private async checkPresence(code: string): Promise<void> {
+  private async checkPresence(code: string, goneForMs = 0): Promise<void> {
     if (this.shuttingDown) return;
     try {
       for (let check = 0; check < MAX_PRESENCE_CHECKS; check++) {
@@ -237,7 +258,7 @@ export class PlayGateway
         if (!playerIds) return;
         const sockets = await this.server.in(playerIds.map(userRoom)).fetchSockets();
         const online = new Set(sockets.map(userIdOf).filter((id) => id !== undefined));
-        if (!(await this.game.syncPresence(code, online))) return;
+        if (!(await this.game.syncPresence(code, online, goneForMs))) return;
       }
       this.logger.warn(
         `Presence of room ${code} still changing after ${MAX_PRESENCE_CHECKS} checks`,

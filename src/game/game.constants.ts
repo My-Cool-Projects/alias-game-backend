@@ -149,6 +149,16 @@ export const GAME_PAUSE_SECONDS = 180;
 /** Each instance writes its clock (ms) here every HEARTBEAT_INTERVAL_MS. */
 export const HEARTBEAT_KEY = 'server:heartbeat';
 export const HEARTBEAT_INTERVAL_MS = 2_000;
+/**
+ * Every instance's last heartbeat by its id, on Redis's clock (ms), written
+ * with the one above. An entry older than INSTANCE_STALE_AFTER_MS is an
+ * instance gone without its sockets' disconnects (SIGKILL, a lost host, or a
+ * shutdown whose clients did not come back): whoever removes it checks who
+ * is connected in every running game.
+ */
+export const INSTANCES_KEY = 'server:instances';
+/** Three heartbeats missed. */
+export const INSTANCE_STALE_AFTER_MS = 3 * HEARTBEAT_INTERVAL_MS;
 /** Held by the instance that checks the downtime on its start; timers wait for it. */
 export const RECOVERY_LOCK_KEY = 'server:recovery';
 export const RECOVERY_LOCK_MS = 60_000;

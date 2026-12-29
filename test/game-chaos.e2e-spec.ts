@@ -11,11 +11,15 @@ import type { ChatHistory } from './../src/chat/chat.types.js';
 import { GameRecovery } from './../src/game/game-recovery.service.js';
 import {
   DOWNTIME_EXTEND_AFTER_MS,
+  EXPLAINER_AWAY_SECONDS,
+  HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_KEY,
+  INSTANCE_STALE_AFTER_MS,
+  INSTANCES_KEY,
   RECOVERY_LOCK_KEY,
   ROUND_TIMERS_QUEUE,
 } from './../src/game/game.constants.js';
-import type { GameState, WordAssigned } from './../src/game/game.types.js';
+import type { GameState, RoundEnded, WordAssigned } from './../src/game/game.types.js';
 import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import {
   buildApp,
@@ -39,7 +43,8 @@ const SETTLE_ATTEMPTS = 20;
 // as it was committed: no point lost or counted twice, the chat kept, and the
 // round goes on. Killed instances run in processes of their own, built from
 // the current sources; the two in-process instances of the kit write no
-// heartbeat, so once the processes are gone the game counts as down.
+// heartbeat, so once the processes are gone the game counts as down, and an
+// instance that sees another die is a process too.
 describe('Game chaos (e2e)', () => {
   let kit: GameRoomKit;
   let dataSource: DataSource;
@@ -205,11 +210,11 @@ describe('Game chaos (e2e)', () => {
   beforeEach(async () => {
     processes = [];
     await queue.obliterate({ force: true });
-    await redis.del(RECOVERY_LOCK_KEY);
+    await redis.del(RECOVERY_LOCK_KEY, INSTANCES_KEY);
     await redis.set(HEARTBEAT_KEY, String(Date.now()));
     await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     players = [];
-    for (const nickname of ['Alice', 'Bob', 'Carol', 'Dave']) {
+    for (const nickname of ['Alice', 'Bob', 'Carol', 'Dave', 'Erin', 'Frank']) {
       players.push(await kit.insertPlayer(nickname));
     }
   });
@@ -282,15 +287,15 @@ describe('Game chaos (e2e)', () => {
     const after = await ledger(table.gameId);
     expect(after.teams).toEqual(before.teams);
     expect(after.guessed).toBe(before.guessed);
-    expect(after.round).toMatchObject({ id: before.round!.id, status: 'active' });
+    // Nobody is connected yet: the next instance may have paused the game already.
+    expect(after.round).toMatchObject({ id: before.round!.id });
     const synced = await rejoin(
       four.map((p) => p.id),
       next,
       table,
     );
-    // The round lost to the crash only the moments the next instance ran before
-    // the players' pause, not the downtime: it found the heartbeat stale and
-    // moved the deadline.
+    // The round lost to the crash only the moments the next instance ran before the pause,
+    // not the downtime: it found the heartbeat stale and moved the deadline.
     const leftNow = (await ledger(table.gameId)).round!.endsAt!.getTime() - Date.now();
     expect(leftNow).toBeLessThanOrEqual(leftAtKill);
     expect(leftNow).toBeGreaterThan(leftAtKill - 5_000);
@@ -307,4 +312,40 @@ describe('Game chaos (e2e)', () => {
       events: 2,
     });
   }, 90_000);
+
+  it('gives an explainer gone with a killed instance 20 seconds from its last heartbeat', async () => {
+    const [survivor, doomed] = await Promise.all([start(), start()]);
+    // 3 on 3: without the explainer their team still has two players, so no pause.
+    const table = await playOn(players.map((p, index) => [p, index < 3 ? 1 : 2, survivor]));
+    const explainerId = table.state.round!.explainerId;
+    // The explainer's only socket moves to the instance about to die.
+    const moved = await kit.connect(
+      players.find((p) => p.id === explainerId)!,
+      doomed,
+    );
+    table.socketOf.get(explainerId)!.disconnect();
+    await sleep(500);
+    const watcher = table.socketOf.get(guesserOf(table))!;
+    const away = new Promise<GameState>((resolve) => {
+      const listener = (state: GameState) => {
+        if (!state.round?.explainerAwayUntil) return;
+        watcher.off('game:state', listener);
+        resolve(state);
+      };
+      watcher.on('game:state', listener);
+    });
+    const ended = waitFor<RoundEnded>(watcher, 'round:ended');
+
+    await killed(doomed, [moved]);
+    const killedAt = Date.now();
+
+    const { round } = await away;
+    // Found by the survivor within three heartbeats missed and one of its own.
+    expect(Date.now() - killedAt).toBeLessThan(INSTANCE_STALE_AFTER_MS + 2 * HEARTBEAT_INTERVAL_MS);
+    // Counted from the dead instance's last heartbeat, at most one interval before the kill.
+    const until = new Date(round!.explainerAwayUntil!).getTime() - killedAt;
+    expect(until).toBeLessThanOrEqual(EXPLAINER_AWAY_SECONDS * 1_000 + 500);
+    expect(until).toBeGreaterThan(EXPLAINER_AWAY_SECONDS * 1_000 - HEARTBEAT_INTERVAL_MS - 1_000);
+    expect(await ended).toMatchObject({ reason: 'explainerGone', explainerId });
+  }, 60_000);
 });

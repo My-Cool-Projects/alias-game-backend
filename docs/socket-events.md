@@ -254,6 +254,13 @@ instance was down, the first one to start makes up for the downtime:
 Players come back one by one after a restart, so a game is usually `paused`
 until both teams have two connected players again; its round keeps its time.
 
+An instance that crashes (or stops while its clients do not reconnect) is
+noticed by the others within about 8 seconds: they then check who is
+connected in every running game, which may pause a game as above. An
+explainer whose socket was on that instance gets their 20 seconds from the
+moment it went, not from the moment it was noticed, so
+`round.explainerAwayUntil` may be less than 20 seconds ahead.
+
 ### `round:started`
 
 The explainer started the round. Every player of the room gets it, then
