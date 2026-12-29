@@ -556,6 +556,36 @@ describe('Game play (e2e)', () => {
       expect(status).toBe('finished');
     });
 
+    it('shows a skipped word again in its round once the others are out', async () => {
+      const game = await startGame(undefined, { themeId: tinyThemeId });
+      await startRound(game);
+      const skipped = shownWord(game);
+      const explainer = explainerOf(game);
+      const next = waitFor<WordAssigned>(explainer, 'word:assigned');
+      expect(await send(explainer, 'word:skip', { code: game.code })).toEqual({ ok: true });
+      const other = (await next).text;
+      expect(other).not.toBe(skipped);
+      const again = waitFor<WordAssigned>(explainer, 'word:assigned');
+      const summary = waitFor<RoundEnded>(game.socketOf.get(alice.id)!, 'round:ended');
+      const ended = waitFor<GameEnded>(game.socketOf.get(alice.id)!, 'game:ended');
+
+      // The other word is guessed: only the skipped one is left, back on the screen.
+      await guess(game);
+      expect((await again).text).toBe(skipped);
+      await guess(game);
+
+      expect(await ended).toMatchObject({
+        reason: 'noWords',
+        winnerTeam: game.state.round!.teamNo,
+      });
+      // Shown twice, so listed twice, in order.
+      expect((await summary).words).toEqual([
+        { text: skipped, result: 'skipped' },
+        { text: other, result: 'guessed' },
+        { text: skipped, result: 'guessed' },
+      ]);
+    });
+
     it('counts a skip of the only word left and ends at once: equal scores are a draw', async () => {
       const game = await startGame(undefined, { themeId: singleThemeId });
       await startRound(game);

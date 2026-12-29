@@ -16,9 +16,13 @@ import { ROUND_WORD_RESULTS } from './game.constants.js';
 import type { RoundWordResult } from './game.types.js';
 import { Round } from './round.entity.js';
 
-/** A word shown in a round, and what became of it. */
+/**
+ * A word shown in a round, and what became of it. A skipped word goes back
+ * to the deck and may come up again in the same round, once the other words
+ * are out: each showing is a row of its own.
+ */
 @Entity('round_words')
-@Index('roundWordsWordUq', ['roundId', 'wordId'], { unique: true })
+@Index('roundWordsRoundIdx', ['roundId'])
 // One word on the screen at a time.
 @Index('roundWordsOnePendingUq', ['roundId'], { unique: true, where: `"result" = 'pending'` })
 @Check('roundWordsResultCheck', `"result" IN (${sqlStringList(ROUND_WORD_RESULTS)})`)

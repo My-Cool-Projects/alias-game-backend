@@ -321,7 +321,9 @@ next explainer starts.
 }
 ```
 
-A word that was not guessed goes back to the deck and may come up again.
+A word that was not guessed goes back to the deck and may come up again, in
+the same round too once the other words are out: a word shown twice is listed
+twice.
 `round:ended` also comes when the game ends mid-round because no word is
 left (see `game:ended`).
 
