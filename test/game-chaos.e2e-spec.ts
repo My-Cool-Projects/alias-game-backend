@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { getQueueToken } from '@nestjs/bullmq';
 
-import type { Queue } from 'bullmq';
+import type { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Socket } from 'socket.io-client';
-import { DataSource } from 'typeorm';
+import { DataSource, type QueryRunner } from 'typeorm';
 
 import type { ChatHistory } from './../src/chat/chat.types.js';
 import { GameRecovery } from './../src/game/game-recovery.service.js';
@@ -17,15 +17,18 @@ import {
   INSTANCE_STALE_AFTER_MS,
   INSTANCES_KEY,
   RECOVERY_LOCK_KEY,
+  RECOVERY_LOCK_MS,
   ROUND_TIMERS_QUEUE,
 } from './../src/game/game.constants.js';
 import type { GameState, RoundEnded, WordAssigned } from './../src/game/game.types.js';
+import { RoundTimerProcessor } from './../src/game/round-timer.processor.js';
 import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import {
   buildApp,
   startAppProcess,
   type AppBuild,
   type AppProcess,
+  type StartOptions,
 } from './support/app-process.js';
 import { cleanUp } from './support/database.js';
 import { startGameRoom, type GameRoomKit, type Player } from './support/game-room.js';
@@ -53,6 +56,10 @@ describe('Game chaos (e2e)', () => {
   let build: AppBuild;
   let processes: AppProcess[];
   let players: Player[];
+  /** The round timer workers of the kit's two instances. */
+  let workers: Worker[];
+  /** A transaction of the test that holds a game's row. */
+  let held: QueryRunner | undefined;
 
   const say = (socket: Socket, code: string, text: string, clientId = randomUUID()) =>
     send(socket, 'chat:message', { code, clientId, text });
@@ -205,6 +212,9 @@ describe('Game chaos (e2e)', () => {
     queue = kit.first.app.get<Queue>(getQueueToken(ROUND_TIMERS_QUEUE));
     redis = kit.first.app.get<Redis>(REDIS_CLIENT);
     for (const instance of [kit.first, kit.second]) instance.app.get(GameRecovery).stopHeartbeat();
+    workers = [kit.first, kit.second].map(
+      (instance) => instance.app.get(RoundTimerProcessor).worker,
+    );
   }, 180_000);
 
   beforeEach(async () => {
@@ -220,6 +230,8 @@ describe('Game chaos (e2e)', () => {
   });
 
   afterEach(async () => {
+    await release();
+    for (const worker of workers) if (worker.isPaused()) await worker.resume();
     kit.disconnectAll();
     await Promise.all(processes.map((process) => process.kill()));
   });
@@ -229,10 +241,49 @@ describe('Game chaos (e2e)', () => {
     build?.remove();
   });
 
-  const start = async () => {
-    const process = await startAppProcess(build);
+  const start = async (options?: StartOptions) => {
+    const process = await startAppProcess(build, options);
     processes.push(process);
     return process;
+  };
+
+  /**
+   * Holds the game's row until release(): whoever changes the game next
+   * waits inside its transaction, where the test kills it.
+   */
+  const hold = async (gameId: string) => {
+    held = dataSource.createQueryRunner();
+    await held.connect();
+    await held.startTransaction();
+    await held.query('SELECT 1 FROM "games" WHERE "id" = $1 FOR UPDATE', [gameId]);
+  };
+
+  const release = async () => {
+    if (!held) return;
+    await held.rollbackTransaction();
+    await held.release();
+    held = undefined;
+  };
+
+  /** Resolves when some transaction waits for a lock: for the game's row, the test's only one. */
+  const blocked = async () => {
+    for (;;) {
+      const [{ waiting }] = (await dataSource.query(
+        'SELECT count(*)::int AS "waiting" FROM pg_locks WHERE NOT "granted"',
+      )) as [{ waiting: number }];
+      if (waiting > 0) return;
+      await sleep(100);
+    }
+  };
+
+  /**
+   * Stops the kit's instances taking round timers: only the processes run
+   * them. A paused worker still takes the job its pending fetch returns (it
+   * blocks for up to 10 s), so wait until its fetching loop is over.
+   */
+  const pauseKitTimers = async () => {
+    await Promise.all(workers.map((worker) => worker.pause(true)));
+    while (workers.some((worker) => worker.isRunning())) await sleep(100);
   };
 
   it('keeps the round of an instance killed mid-round, for players back on another', async () => {
@@ -348,4 +399,36 @@ describe('Game chaos (e2e)', () => {
     expect(until).toBeGreaterThan(EXPLAINER_AWAY_SECONDS * 1_000 - HEARTBEAT_INTERVAL_MS - 1_000);
     expect(await ended).toMatchObject({ reason: 'explainerGone', explainerId });
   }, 60_000);
+
+  it('makes up for the downtime when the instance checking for it is killed', async () => {
+    const four = players.slice(0, 4);
+    const table = await playOn(four.map((p, index) => [p, index < 2 ? 1 : 2, kit.first]));
+    await guess(table);
+    const before = await ledger(table.gameId);
+    // Nothing is up: the processes run the timers, and the last heartbeat is a downtime ago.
+    await pauseKitTimers();
+    const lastBeat = Date.now() - DOWNTIME_MS;
+    await redis.set(HEARTBEAT_KEY, String(lastBeat));
+
+    // The first process takes the recovery lock and waits for the game's row: killed there.
+    await hold(table.gameId);
+    const doomed = await start({ ready: false });
+    await blocked();
+    const lockGoneAt = Date.now() + (await redis.pttl(RECOVERY_LOCK_KEY));
+    expect(lockGoneAt).toBeGreaterThan(Date.now());
+    await doomed.kill();
+    await release();
+
+    // The next one waits for the dead one's lock to run out, then checks for itself.
+    await start({ readyTimeoutMs: RECOVERY_LOCK_MS + 30_000 });
+    const readyAt = Date.now();
+    const after = await ledger(table.gameId);
+    expect(after.teams).toEqual(before.teams);
+    expect(after.round).toMatchObject({ id: before.round!.id, status: 'active' });
+    // By the time from the last heartbeat before the crash to the check, the wait for the lock included.
+    const moved = after.round!.endsAt!.getTime() - before.round!.endsAt!.getTime();
+    expect(moved).toBeGreaterThanOrEqual(lockGoneAt - lastBeat - 100);
+    expect(moved).toBeLessThanOrEqual(readyAt - lastBeat);
+    expect(Number(await redis.get(HEARTBEAT_KEY))).toBeGreaterThan(Date.now() - 5_000);
+  }, 150_000);
 });
