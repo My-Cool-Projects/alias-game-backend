@@ -101,24 +101,39 @@ export class GameRecovery implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
-   * Under the recovery lock, swaps the last heartbeat for this instance's
-   * clock and makes up for the time between them. Public for tests.
+   * Under the recovery lock, makes up for the time since the last heartbeat,
+   * then writes a fresh one. Public for tests.
+   *
+   * The heartbeat is written only once the games are recovered: an instance
+   * killed while it holds the lock leaves the stale one, and the instance that
+   * waited for its lock to run out checks again for itself. One that finds the
+   * heartbeat fresh once the lock is gone has nothing to do.
    */
   async recover(): Promise<void> {
-    const token = randomUUID();
-    const locked = await this.redis.set(RECOVERY_LOCK_KEY, token, 'PX', RECOVERY_LOCK_MS, 'NX');
-    if (!locked) {
-      await this.waitUnlocked();
-      return;
-    }
-    try {
-      // Atomic: of instances starting together, only the first sees the stale beat.
-      const previous = await this.redis.set(HEARTBEAT_KEY, String(Date.now()), 'GET');
-      if (previous === null) {
-        this.logger.log('No heartbeat found: queuing the timers of running games again');
-        await this.game.recoverAll(null);
+    for (;;) {
+      const token = randomUUID();
+      const locked = await this.redis.set(RECOVERY_LOCK_KEY, token, 'PX', RECOVERY_LOCK_MS, 'NX');
+      if (locked) {
+        try {
+          await this.recoverLocked();
+        } finally {
+          await this.redis.eval(RELEASE_LOCK, 1, RECOVERY_LOCK_KEY, token);
+        }
         return;
       }
+      await this.waitUnlocked();
+      if (!(await this.isStale())) return;
+      this.logger.warn('The instance checking for a downtime did not finish: checking again');
+    }
+  }
+
+  /** Only the holder of the lock reads the stale heartbeat: instances starting together wait. */
+  private async recoverLocked(): Promise<void> {
+    const previous = await this.redis.get(HEARTBEAT_KEY);
+    if (previous === null) {
+      this.logger.log('No heartbeat found: queuing the timers of running games again');
+      await this.game.recoverAll(null);
+    } else {
       const since = new Date(Number(previous));
       const ms = Date.now() - since.getTime();
       if (ms > DOWNTIME_ABORT_AFTER_MS) {
@@ -130,9 +145,14 @@ export class GameRecovery implements OnApplicationBootstrap, OnModuleDestroy {
       } else {
         await this.game.recoverAll(null);
       }
-    } finally {
-      await this.redis.eval(RELEASE_LOCK, 1, RECOVERY_LOCK_KEY, token);
     }
+    await this.redis.set(HEARTBEAT_KEY, String(Date.now()));
+  }
+
+  /** No heartbeat, or one older than a downtime that is made up for. */
+  private async isStale(): Promise<boolean> {
+    const beat = await this.redis.get(HEARTBEAT_KEY);
+    return beat === null || Date.now() - Number(beat) > DOWNTIME_EXTEND_AFTER_MS;
   }
 
   private async checkThenBeat(): Promise<void> {

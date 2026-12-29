@@ -11,6 +11,14 @@ const ROOT = join(import.meta.dirname, '..', '..');
 /** Inside the repository, so the build resolves its packages from node_modules. */
 const BUILDS_DIR = join(ROOT, 'node_modules', '.cache', 'alias-e2e');
 const READY_TIMEOUT_MS = 30_000;
+
+/** How startAppProcess waits for the instance. */
+export interface StartOptions {
+  /** Resolve once the process is spawned, without waiting for GET /ready. */
+  ready?: boolean;
+  /** How long to wait for GET /ready; READY_TIMEOUT_MS by default. */
+  readyTimeoutMs?: number;
+}
 /** The end of a process's output kept for the report of a failed start. */
 const OUTPUT_KEPT = 8_000;
 
@@ -52,6 +60,8 @@ export async function buildApp(): Promise<AppBuild> {
 export interface AppProcess {
   /** The URL of its game namespace. */
   url: string;
+  /** Resolves when it answers GET /ready. */
+  ready(timeoutMs?: number): Promise<void>;
   /** SIGKILL: no shutdown hook runs, its sockets and connections just drop. */
   kill(): Promise<void>;
 }
@@ -69,9 +79,13 @@ const freePort = () =>
 /**
  * Starts the built app (main.js) with this test run's environment, which
  * points it at the test containers, and waits until it answers GET /ready:
- * by then its start-up, the downtime check included, is done.
+ * by then its start-up, the downtime check included, is done. With
+ * `ready: false` it returns at once, for a process killed during its start.
  */
-export async function startAppProcess(build: AppBuild): Promise<AppProcess> {
+export async function startAppProcess(
+  build: AppBuild,
+  { ready = true, readyTimeoutMs = READY_TIMEOUT_MS }: StartOptions = {},
+): Promise<AppProcess> {
   const port = await freePort();
   const child = spawn(process.execPath, [join(build.dir, 'main.js')], {
     cwd: ROOT,
@@ -92,19 +106,22 @@ export async function startAppProcess(build: AppBuild): Promise<AppProcess> {
   };
 
   const base = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  for (;;) {
-    if (!running()) throw new Error(`The app process exited on start:\n${output}`);
-    try {
-      if ((await fetch(`${base}/ready`)).ok) break;
-    } catch {
-      // Not listening yet.
+  const waitReady = async (timeoutMs = READY_TIMEOUT_MS) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (!running()) throw new Error(`The app process exited on start:\n${output}`);
+      try {
+        if ((await fetch(`${base}/ready`)).ok) return;
+      } catch {
+        // Not listening yet.
+      }
+      if (Date.now() > deadline) {
+        await kill();
+        throw new Error(`The app process was not ready in ${timeoutMs} ms:\n${output}`);
+      }
+      await sleep(100);
     }
-    if (Date.now() > deadline) {
-      await kill();
-      throw new Error(`The app process was not ready in ${READY_TIMEOUT_MS} ms:\n${output}`);
-    }
-    await sleep(100);
-  }
-  return { url: `${base}${GAME_NAMESPACE}`, kill };
+  };
+  if (ready) await waitReady(readyTimeoutMs);
+  return { url: `${base}${GAME_NAMESPACE}`, ready: waitReady, kill };
 }
