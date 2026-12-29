@@ -13,6 +13,7 @@ import { EmailModule } from './email/email.module.js';
 import { GameModule } from './game/game.module.js';
 import { HealthModule } from './health/health.module.js';
 import { LoggingModule } from './logging/logging.module.js';
+import { MaintenanceModule } from './maintenance/maintenance.module.js';
 import { QueueModule } from './queue/queue.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
@@ -43,6 +44,7 @@ import { WordsModule } from './words/words.module.js';
     GameModule,
     ChatModule,
     StatsModule,
+    MaintenanceModule,
   ],
   controllers: [AppController],
   providers: [

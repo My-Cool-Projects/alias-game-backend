@@ -20,6 +20,8 @@ export default defineConfig({
       // Suites sign in and send mail far more often than the limits allow, all
       // from one address; test/throttling.e2e-spec.ts turns them on.
       THROTTLE_ENABLED: 'false',
+      // Suites run the clean-up themselves (test/maintenance.e2e-spec.ts).
+      MAINTENANCE_JOBS_ENABLED: 'false',
     },
     include: ['**/*.e2e-spec.ts'],
     // One file at a time: every file starts the whole app, and the apps share the

@@ -76,8 +76,18 @@ export interface RoomChange {
   left?: string;
   /** The host removed `left`. */
   kicked?: true;
-  /** The last player left: the room is closed, nobody gets a snapshot. */
+  /**
+   * The last player left, or the maintenance job closed the abandoned lobby:
+   * the room is closed, nobody gets a snapshot.
+   */
   closed?: true;
+}
+
+/** A lobby and its players, as the maintenance job checks who is online. */
+export interface LobbyPlayers {
+  id: string;
+  code: string;
+  playerIds: string[];
 }
 
 /** A player of a room starting a game: every one of them is in a team. */

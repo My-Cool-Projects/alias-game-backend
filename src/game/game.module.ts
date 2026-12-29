@@ -7,6 +7,7 @@ import { ChatModule } from '../chat/chat.module.js';
 import { RoomsModule } from '../rooms/rooms.module.js';
 import { StatsModule } from '../stats/stats.module.js';
 import { WordsModule } from '../words/words.module.js';
+import { AbandonedRooms } from './abandoned-rooms.js';
 import { GamePlayer } from './game-player.entity.js';
 import { GameRecovery } from './game-recovery.service.js';
 import { GameTeam } from './game-team.entity.js';
@@ -47,6 +48,9 @@ import { ScoreEvent } from './score-event.entity.js';
     GameRecovery,
     RoundTimers,
     RoundTimerProcessor,
+    AbandonedRooms,
   ],
+  // For the maintenance job: lobbies nobody is online in close.
+  exports: [AbandonedRooms],
 })
 export class GameModule {}

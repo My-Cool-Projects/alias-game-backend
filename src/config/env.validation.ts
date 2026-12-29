@@ -107,6 +107,14 @@ export class EnvironmentVariables {
   THROTTLE_ENABLED: boolean = true;
 
   /**
+   * The scheduled clean-up of the `maintenance` queue (abandoned lobbies).
+   * Tests turn it off and run it themselves.
+   */
+  @Transform(toBoolean)
+  @IsBoolean()
+  MAINTENANCE_JOBS_ENABLED: boolean = true;
+
+  /**
    * How many reverse proxies stand in front of the app (Express "trust proxy").
    * 0: the client address is the connection's, and X-Forwarded-For is ignored.
    * Set it to the real number: with too many, a client picks its own address

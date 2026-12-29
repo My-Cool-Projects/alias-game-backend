@@ -27,6 +27,7 @@ describe('validate', () => {
     expect(config.SMTP_URL).toBe('smtp://localhost:1025');
     expect(config.MAIL_FROM).toBe('Alias Online <no-reply@alias.local>');
     expect(config.THROTTLE_ENABLED).toBe(true);
+    expect(config.MAINTENANCE_JOBS_ENABLED).toBe(true);
     expect(config.TRUST_PROXY).toBe(0);
   });
 
