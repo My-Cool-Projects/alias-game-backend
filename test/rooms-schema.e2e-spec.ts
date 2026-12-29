@@ -107,6 +107,7 @@ describe('Rooms schema (e2e)', () => {
       targetScore: 30,
       rules: RULES,
       closedAt: null,
+      emptySince: null,
       version: 0,
       createdAt: expect.any(Date),
     });
@@ -135,8 +136,22 @@ describe('Rooms schema (e2e)', () => {
     ['a closed room without closedAt', { status: 'closed' }, 'roomsClosedAtCheck'],
     ['an open room with closedAt', { closedAt: new Date() }, 'roomsClosedAtCheck'],
     ['a negative version', { version: -1 }, 'roomsVersionCheck'],
+    [
+      'a playing room marked empty',
+      { status: 'playing', emptySince: new Date() },
+      'roomsEmptySinceCheck',
+    ],
+    [
+      'a closed room marked empty',
+      { status: 'closed', closedAt: new Date(), emptySince: new Date() },
+      'roomsEmptySinceCheck',
+    ],
   ])('refuses %s', async (_, values, constraint) => {
     expect(await violation(insertRoom(values))).toBe(constraint);
+  });
+
+  it('marks a lobby empty', async () => {
+    await insertRoom({ emptySince: new Date() });
   });
 
   it('lets a player be in one room at a time, with or without a team', async () => {

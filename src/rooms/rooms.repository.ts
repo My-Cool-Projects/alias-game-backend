@@ -231,8 +231,9 @@ export class RoomsRepository {
     await manager.getRepository(Room).update({ id: roomId }, changes);
   }
 
+  /** Out of the lobby, or back: the room is not waiting to be found abandoned. */
   async setStatus(manager: EntityManager, roomId: string, status: RoomStatus): Promise<void> {
-    await manager.getRepository(Room).update({ id: roomId }, { status });
+    await manager.getRepository(Room).update({ id: roomId }, { status, emptySince: null });
   }
 
   /** Marks a change players see; in the transaction of the change. */
@@ -244,6 +245,6 @@ export class RoomsRepository {
   async close(manager: EntityManager, roomId: string): Promise<void> {
     await manager
       .getRepository(Room)
-      .update({ id: roomId }, { status: 'closed', closedAt: () => 'now()' });
+      .update({ id: roomId }, { status: 'closed', closedAt: () => 'now()', emptySince: null });
   }
 }
