@@ -13,6 +13,7 @@ import { configureApp } from './../src/app.setup.js';
 import { Roles, ROLES_METADATA } from './../src/auth/roles.decorator.js';
 import { createOpenApiDocument } from './../src/docs/swagger.setup.js';
 import type { UserRole } from './../src/users/user.types.js';
+import { cleanUp } from './support/database.js';
 
 // Where @nestjs/authentication and @nestjs/authorization record a route's
 // access. Not exported; the first is a registry symbol meant to be read by
@@ -145,11 +146,12 @@ describe('Access matrix (e2e)', () => {
       }
     }
 
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     tokens.player = await insertUser('player@example.com', 'Player_1', 'player');
     tokens.admin = await insertUser('admin@example.com', 'Admin_1', 'admin');
 
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
     await dataSource.query(`INSERT INTO "themes" ("code") VALUES ('animals')`);

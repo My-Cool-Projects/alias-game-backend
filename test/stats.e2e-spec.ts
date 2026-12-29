@@ -237,7 +237,7 @@ describe('Player stats (e2e)', () => {
     const before = await recorded(table);
     // As if the instance died between the game's end and its queuing.
     await statsQueue.obliterate({ force: true });
-    await dataSource.query('TRUNCATE "user_stats"');
+    await cleanUp(dataSource, 'TRUNCATE "user_stats"');
     await dataSource.query(`UPDATE "games" SET "statsRecordedAt" = NULL WHERE "id" = $1`, [
       table.gameId,
     ]);

@@ -12,6 +12,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { MAIL_QUEUE } from './../src/email/email.constants.js';
+import { cleanUp } from './support/database.js';
 import { linkIn, Mailpit } from './support/mailpit.js';
 
 const EMAIL = 'newcomer@example.com';
@@ -40,7 +41,7 @@ describe('Sign-up through Mailpit (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     await mailpit.clear();
   });
 

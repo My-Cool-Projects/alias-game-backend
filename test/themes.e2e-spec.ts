@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { cleanUp } from './support/database.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -55,7 +56,7 @@ describe('Themes (e2e)', () => {
     await app.init();
     dataSource = app.get<DataSource>(getDataSourceToken());
 
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     await dataSource.query(
       `INSERT INTO "users" ("email", "nickname", "nicknameNorm", "role", "dataConsentAt",
          "passwordHash", "activatedAt")
@@ -68,7 +69,8 @@ describe('Themes (e2e)', () => {
       .expect(200);
     token = (body as { accessToken: string }).accessToken;
 
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
     const animals = await insertTheme('animals');

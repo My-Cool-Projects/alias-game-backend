@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { cleanUp } from './support/database.js';
 
 const EMAIL = 'player@example.com';
 const PASSWORD = 'correct horse battery';
@@ -66,7 +67,7 @@ describe('Sign-in (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
   });
 
   afterAll(async () => {
@@ -209,7 +210,7 @@ describe('Sign-in (e2e)', () => {
       await insertUser();
       const token = await signIn();
 
-      await dataSource.query('TRUNCATE "users" CASCADE');
+      await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
 
       await me(token).expect(401);
     });

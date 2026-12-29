@@ -7,10 +7,13 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 
 import { PROTOCOL_VERSION } from '../../src/game/game.constants.js';
+import { cleanUp } from './database.js';
 import { send, sleep, startApp, waitFor, type Instance } from './game-socket.js';
 
 /** How long close() waits for the work of the sockets it disconnects. */
 const CLOSE_SETTLE_MS = 300;
+/** How long close() waits, at most, for the statistics of the finished games to be recorded. */
+const STATS_SETTLE_MS = 5_000;
 
 const PASSWORD = 'correct horse battery';
 
@@ -74,7 +77,8 @@ export async function startGameRoom(words: string[]): Promise<GameRoomKit> {
   const passwordHash = await hasher.hash(PASSWORD);
   const sockets: Socket[] = [];
 
-  await dataSource.query(
+  await cleanUp(
+    dataSource,
     'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
   );
   const [{ id: themeId }] = (await dataSource.query(
@@ -150,6 +154,17 @@ export async function startGameRoom(words: string[]): Promise<GameRoomKit> {
       // broadcast it: let that end before the apps close their Redis clients.
       sockets.splice(0).forEach((socket) => socket.disconnect());
       await sleep(CLOSE_SETTLE_MS);
+      // A finished game is recorded in the background: left unrecorded, the
+      // next file's app would record it on its start, while that file cleans up.
+      const deadline = Date.now() + STATS_SETTLE_MS;
+      while (Date.now() < deadline) {
+        const [{ pending }] = (await dataSource.query(
+          `SELECT count(*)::int AS "pending" FROM "games"
+           WHERE "status" = 'finished' AND "statsRecordedAt" IS NULL`,
+        )) as [{ pending: number }];
+        if (pending === 0) break;
+        await sleep(50);
+      }
       await first.app.close();
       await second.app.close();
     },

@@ -7,6 +7,7 @@ import { DataSource, QueryFailedError } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { Theme } from './../src/words/theme.entity.js';
 import { Word } from './../src/words/word.entity.js';
+import { cleanUp } from './support/database.js';
 
 // The rules the dictionary tables keep themselves, on the schema the
 // migrations produce. PostgreSQL and Redis come from Testcontainers.
@@ -38,7 +39,8 @@ describe('Dictionary schema (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
     ({ id: themeId } = await dataSource.getRepository(Theme).save({ code: 'animals' }));

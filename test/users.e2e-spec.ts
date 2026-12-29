@@ -7,6 +7,7 @@ import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { User } from './../src/users/user.entity.js';
 import { UsersRepository } from './../src/users/users.repository.js';
+import { cleanUp } from './support/database.js';
 
 // The users table as the migrations create it (test/setup/containers.global-setup.ts).
 describe('Users table (e2e)', () => {
@@ -49,7 +50,7 @@ describe('Users table (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
   });
 
   afterAll(async () => {

@@ -5,6 +5,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
+import { cleanUp } from './support/database.js';
 
 const RULES = {
   schemaVersion: 1,
@@ -92,10 +93,11 @@ describe('Game schema (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "room_players", "rooms", "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     alice = await insertUser('Alice');
     bob = await insertUser('Bob');
     carol = await insertUser('Carol');
@@ -123,6 +125,9 @@ describe('Game schema (e2e)', () => {
   });
 
   afterAll(async () => {
+    // Finished games left behind would be queued for the players' statistics
+    // by the next file's app on its start, while that file cleans up.
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     await app.close();
   });
 

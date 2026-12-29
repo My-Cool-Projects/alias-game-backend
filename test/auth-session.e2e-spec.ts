@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { cleanUp } from './support/database.js';
 
 const EMAIL = 'player@example.com';
 const PASSWORD = 'correct horse battery';
@@ -76,7 +77,7 @@ describe('Sessions (e2e)', () => {
 
   beforeEach(async () => {
     // A new user id each time: the session keys in Redis never carry over.
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     const [row] = (await dataSource.query(
       `INSERT INTO "users"
          ("email", "nickname", "nicknameNorm", "dataConsentAt", "passwordHash", "activatedAt")

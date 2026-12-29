@@ -13,6 +13,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { MAIL_QUEUE } from './../src/email/email.constants.js';
+import { cleanUp } from './support/database.js';
 
 const OLD_EMAIL = 'player@example.com';
 const NEW_EMAIL = 'new.address@example.com';
@@ -84,7 +85,7 @@ describe('Email change (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     mailbox.clear();
     userId = await insertUser(OLD_EMAIL, 'Player_1');
     const { body } = await login(OLD_EMAIL).expect(200);
