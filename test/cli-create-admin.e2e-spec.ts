@@ -11,6 +11,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { CliModule } from './../src/cli/cli.module.js';
 import { CreateAdminError, CreateAdminService } from './../src/cli/create-admin.service.js';
+import { cleanUp } from './support/database.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -51,7 +52,7 @@ describe('admin:create (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
   });
 
   afterAll(async () => {

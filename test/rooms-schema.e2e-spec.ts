@@ -7,6 +7,7 @@ import { DataSource, QueryFailedError } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { ThemesService } from './../src/words/themes.service.js';
 import { themeHasWords } from './../src/words/words.errors.js';
+import { cleanUp } from './support/database.js';
 
 const RULES = {
   schemaVersion: 1,
@@ -79,10 +80,11 @@ describe('Rooms schema (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "room_players", "rooms", "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     [{ id: themeId }] = (await dataSource.query(
       `INSERT INTO "themes" ("code") VALUES ('animals') RETURNING "id"`,
     )) as [{ id: number }];

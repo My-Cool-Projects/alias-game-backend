@@ -35,6 +35,12 @@ import type { GameStatus } from './game.types.js';
 // A game has an end exactly when it is over.
 @Check('gamesPausedUntilCheck', `("status" = 'paused') = ("pausedUntil" IS NOT NULL)`)
 @Check('gamesFinishedAtCheck', `("status" IN ('finished', 'aborted')) = ("finishedAt" IS NOT NULL)`)
+// Only a game with a result goes into the players' statistics.
+@Check('gamesStatsRecordedAtCheck', `"statsRecordedAt" IS NULL OR "status" = 'finished'`)
+// The finished games whose statistics are still to be recorded.
+@Index('gamesStatsPendingIdx', ['finishedAt'], {
+  where: `"status" = 'finished' AND "statsRecordedAt" IS NULL`,
+})
 export class Game {
   @PrimaryGeneratedColumn('uuid', { name: 'id', primaryKeyConstraintName: 'gamesPk' })
   id!: string;
@@ -70,6 +76,10 @@ export class Game {
 
   @Column({ name: 'finishedAt', type: 'timestamptz', nullable: true })
   finishedAt!: Date | null;
+
+  /** When the game went into its players' statistics (user_stats); once only. */
+  @Column({ name: 'statsRecordedAt', type: 'timestamptz', nullable: true })
+  statsRecordedAt!: Date | null;
 
   @OneToMany(() => GameTeam, (team) => team.game)
   teams?: Relation<GameTeam[]>;

@@ -12,6 +12,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { createOpenApiDocument } from './../src/docs/swagger.setup.js';
 import { REDIS_CLIENT } from './../src/redis/redis.module.js';
+import { cleanUp } from './support/database.js';
 
 // The other suites run with the limits off (vitest.config.e2e.ts). Hoisted
 // above the imports, so the configuration is validated with this value.
@@ -67,7 +68,7 @@ describe('Rate limits (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     const keys = await redis.keys('throttle:*');
     if (keys.length > 0) await redis.del(...keys);
   });

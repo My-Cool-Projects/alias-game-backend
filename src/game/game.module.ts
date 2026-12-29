@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module.js';
 import { ChatModule } from '../chat/chat.module.js';
 import { RoomsModule } from '../rooms/rooms.module.js';
+import { StatsModule } from '../stats/stats.module.js';
 import { WordsModule } from '../words/words.module.js';
 import { GamePlayer } from './game-player.entity.js';
 import { GameRecovery } from './game-recovery.service.js';
@@ -30,10 +31,12 @@ import { ScoreEvent } from './score-event.entity.js';
     // RoomsService: the lobby rules and the changes passed on to the sockets.
     // GamePoolService: the words of a game.
     // ChatService: the chat's messages and rate limit.
+    // StatsService: a finished game goes into its players' statistics.
     AuthModule,
     RoomsModule,
     WordsModule,
     ChatModule,
+    StatsModule,
   ],
   providers: [
     GameGateway,

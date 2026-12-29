@@ -9,6 +9,7 @@ import { AppModule } from './../src/app.module.js';
 import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import { GamePoolService } from './../src/words/game-pool.service.js';
 import type { PoolSource } from './../src/words/words.types.js';
+import { cleanUp } from './support/database.js';
 
 const ROOM = '7a1d2c3e-0000-4000-8000-000000000001';
 const OTHER_ROOM = '7a1d2c3e-0000-4000-8000-000000000002';
@@ -58,7 +59,8 @@ describe('Game word pool (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
     [{ id: animals }] = (await dataSource.query(

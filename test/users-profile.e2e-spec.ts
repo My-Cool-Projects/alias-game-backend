@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { cleanUp } from './support/database.js';
 
 const EMAIL = 'player@example.com';
 const PASSWORD = 'correct horse battery';
@@ -49,7 +50,7 @@ describe('Profile update (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     await insertUser(EMAIL, 'Player_1');
     const { body } = await request(app.getHttpServer())
       .post('/api/v1/auth/login')

@@ -14,6 +14,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { MAIL_QUEUE } from './../src/email/email.constants.js';
+import { cleanUp } from './support/database.js';
 
 const REGISTER = '/api/v1/auth/register';
 
@@ -69,7 +70,7 @@ describe('Registration (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     mailbox.clear();
   });
 

@@ -166,7 +166,8 @@ describe('Rooms (e2e)', () => {
     subscription = rooms.changed$.subscribe((change) => changes.push(change));
     passwordHash = await hasher.hash(PASSWORD);
 
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
     animals = await insertTheme('animals');

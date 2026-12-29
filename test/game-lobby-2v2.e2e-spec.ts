@@ -100,7 +100,8 @@ describe('Game lobby, 2 on 2 (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
     await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');

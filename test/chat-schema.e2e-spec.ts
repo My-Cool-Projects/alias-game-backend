@@ -7,6 +7,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
+import { cleanUp } from './support/database.js';
 
 const RULES = {
   schemaVersion: 1,
@@ -91,10 +92,11 @@ describe('Chat schema (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "messages", "room_players", "rooms", "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     alice = await insertUser('Alice');
     bob = await insertUser('Bob');
     const { id: themeId } = await insert<{ id: number }>('themes', { code: 'animals' });

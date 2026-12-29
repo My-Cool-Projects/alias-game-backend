@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
+import { cleanUp } from './support/database.js';
 
 const EMAIL = 'player@example.com';
 const OLD_PASSWORD = 'correct horse battery';
@@ -51,7 +52,7 @@ describe('Password change (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     await dataSource.query(
       `INSERT INTO "users"
          ("email", "nickname", "nicknameNorm", "dataConsentAt", "passwordHash", "activatedAt")

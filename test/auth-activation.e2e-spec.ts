@@ -13,6 +13,7 @@ import { DataSource } from 'typeorm';
 import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { MAIL_QUEUE } from './../src/email/email.constants.js';
+import { cleanUp } from './support/database.js';
 
 const EMAIL = 'player@example.com';
 const PASSWORD = 'correct horse battery';
@@ -66,7 +67,7 @@ describe('Account activation (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     mailbox.clear();
   });
 

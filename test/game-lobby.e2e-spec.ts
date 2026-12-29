@@ -96,7 +96,8 @@ describe('Game lobby (e2e)', () => {
     second = await startApp(hasher);
     dataSource = first.app.get<DataSource>(getDataSourceToken());
     passwordHash = await hasher.hash(PASSWORD);
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
     [{ id: themeId }] = (await dataSource.query(
