@@ -18,6 +18,7 @@ import {
   INSTANCES_KEY,
   RECOVERY_LOCK_KEY,
   RECOVERY_LOCK_MS,
+  ROUND_END_JOB,
   ROUND_TIMERS_QUEUE,
 } from './../src/game/game.constants.js';
 import type { GameState, RoundEnded, WordAssigned } from './../src/game/game.types.js';
@@ -39,6 +40,12 @@ const DOWNTIME_MS = DOWNTIME_EXTEND_AFTER_MS + 1_000;
 /** How long a game's version must stay the same to count as settled, and how often to look. */
 const SETTLE_MS = 300;
 const SETTLE_ATTEMPTS = 20;
+/**
+ * BullMQ's defaults: a worker renews the lock of its job every 15 s and the
+ * lock lasts 30 s; every 30 s a worker moves the jobs whose lock ran out back
+ * to the queue. A job of a killed worker runs again within about a minute.
+ */
+const STALLED_JOB_BACK_MS = 75_000;
 
 // Chaos (sprint 6): an instance is killed with SIGKILL in the middle of a
 // round, so no shutdown code runs: its sockets drop without server:restarting
@@ -399,6 +406,51 @@ describe('Game chaos (e2e)', () => {
     expect(until).toBeGreaterThan(EXPLAINER_AWAY_SECONDS * 1_000 - HEARTBEAT_INTERVAL_MS - 1_000);
     expect(await ended).toMatchObject({ reason: 'explainerGone', explainerId });
   }, 60_000);
+
+  it('ends the round once when the instance running its timer is killed', async () => {
+    const doomed = await start();
+    const four = players.slice(0, 4);
+    const table = await playOn(four.map((p, index) => [p, index < 2 ? 1 : 2, kit.first]));
+    await guess(table);
+    const before = await ledger(table.gameId);
+    const watcher = table.socketOf.get(guesserOf(table))!;
+    const endings: RoundEnded[] = [];
+    watcher.on('round:ended', (ended: RoundEnded) => endings.push(ended));
+    const ended = waitFor<RoundEnded>(watcher, 'round:ended');
+
+    // The round is due now, and its timer runs at once on the process, the only worker left.
+    await pauseKitTimers();
+    await hold(table.gameId);
+    await dataSource.query('UPDATE "rounds" SET "endsAt" = now() WHERE "id" = $1', [
+      before.round!.id,
+    ]);
+    const due = await ledger(table.gameId);
+    const [timer] = (await queue.getDelayed()).filter((job) => job.name === ROUND_END_JOB);
+    await timer!.promote();
+    await blocked();
+    expect(await timer!.getState()).toBe('active');
+
+    // Killed inside the timer's transaction: PostgreSQL rolls it back, the job's lock runs out.
+    await doomed.kill();
+    await release();
+    expect(await ledger(table.gameId)).toEqual(due);
+    await Promise.all(workers.map((worker) => worker.resume()));
+
+    const killedAt = Date.now();
+    expect(await ended).toMatchObject({ reason: 'timeUp', number: 1 });
+    expect(Date.now() - killedAt).toBeLessThan(STALLED_JOB_BACK_MS);
+    expect(await timer!.getState()).toBe('completed');
+    await sleep(1_000);
+    expect(endings).toHaveLength(1);
+    const after = await ledger(table.gameId);
+    expect(after.teams).toEqual(before.teams);
+    expect(after.guessed).toBe(before.guessed);
+    const [{ status }] = (await dataSource.query('SELECT "status" FROM "rounds" WHERE "id" = $1', [
+      before.round!.id,
+    ])) as [{ status: string }];
+    expect(status).toBe('finished');
+    expect(after.round).toMatchObject({ status: 'ready' });
+  }, 140_000);
 
   it('makes up for the downtime when the instance checking for it is killed', async () => {
     const four = players.slice(0, 4);
