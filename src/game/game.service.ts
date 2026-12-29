@@ -11,6 +11,7 @@ import { TEAM_MIN_PLAYERS, TEAM_NUMBERS } from '../rooms/rooms.constants.js';
 import { notInRoom } from '../rooms/rooms.errors.js';
 import { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomRules, TeamNumber } from '../rooms/rooms.types.js';
+import { StatsService } from '../stats/stats.service.js';
 import { isCorrectAnswer } from '../words/answer.js';
 import { GamePoolService } from '../words/game-pool.service.js';
 import type { PoolWord } from '../words/words.types.js';
@@ -90,6 +91,7 @@ export class GameService {
     private readonly pool: GamePoolService,
     private readonly timers: RoundTimers,
     private readonly chat: ChatService,
+    private readonly stats: StatsService,
   ) {}
 
   /**
@@ -869,11 +871,25 @@ export class GameService {
   }
 
   /** After the commit: the word back to the pool, a finished game's pool and room, the events. */
+  /**
+   * Queues the players' statistics of the finished games: the one just ended
+   * among them. Its end is committed: a failure here is only logged, and the
+   * next start queues it again.
+   */
+  private async queueStats(): Promise<void> {
+    try {
+      await this.stats.queueUnrecorded();
+    } catch (error) {
+      this.logger.error('Could not queue the statistics of finished games', error);
+    }
+  }
+
   private async afterCommit(roomId: string, { change, putBack }: Outcome): Promise<void> {
     if (putBack) await this.putBack(roomId, putBack);
     if (change.gameEnded) {
       await this.clearPool(roomId);
       this.rooms.announce(change.code);
+      await this.queueStats();
     }
     this.changes.next(change);
   }
