@@ -4,6 +4,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 
 import type { Queue } from 'bullmq';
 import type { Socket } from 'socket.io-client';
+import request from 'supertest';
 import { DataSource } from 'typeorm';
 
 import { ROUND_TIMERS_QUEUE } from './../src/game/game.constants.js';
@@ -261,5 +262,37 @@ describe('Player stats (e2e)', () => {
     await sleep(300);
     expect(await dataSource.query('SELECT * FROM "user_stats"')).toEqual([]);
     expect(await statsOf(guesser)).toEqual(ZERO);
+  });
+
+  describe('GET /me/stats', () => {
+    const mine = (player?: Player) => {
+      const call = request(kit.first.app.getHttpServer()).get('/api/v1/me/stats');
+      return player ? call.set('Authorization', `Bearer ${player.token}`) : call;
+    };
+
+    it('gives all zero before the first game', async () => {
+      const { body } = await mine(players[0]).expect(200);
+
+      expect(body).toEqual(ZERO);
+    });
+
+    it("gives the player's own statistics, and nobody else's", async () => {
+      const table = await play(twoOnTwo());
+      const [guesser] = guessersOf(table) as [string];
+      await guess(table, guesser);
+      await guess(table, guesser);
+      const of = await recorded(table);
+
+      for (const player of players.slice(0, 4)) {
+        expect((await mine(player).expect(200)).body).toEqual(of.get(player.id));
+      }
+      expect((await mine(players[5]).expect(200)).body).toEqual(ZERO);
+    });
+
+    it('needs a signed-in user', async () => {
+      const { body } = await mine().expect(401);
+
+      expect(body).toMatchObject({ statusCode: 401 });
+    });
   });
 });
