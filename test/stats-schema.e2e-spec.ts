@@ -5,6 +5,7 @@ import { getDataSourceToken } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError } from 'typeorm';
 
 import { AppModule } from './../src/app.module.js';
+import { cleanUp } from './support/database.js';
 
 const RULES = {
   schemaVersion: 1,
@@ -60,10 +61,11 @@ describe('Stats schema (e2e)', () => {
   });
 
   beforeEach(async () => {
-    await dataSource.query(
+    await cleanUp(
+      dataSource,
       'TRUNCATE "rooms", "words", "theme_translations", "themes" RESTART IDENTITY CASCADE',
     );
-    await dataSource.query('TRUNCATE "users" CASCADE');
+    await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     alice = await insertUser('Alice');
     const [{ id: themeId }] = (await dataSource.query(
       `INSERT INTO "themes" ("code") VALUES ('animals') RETURNING "id"`,
