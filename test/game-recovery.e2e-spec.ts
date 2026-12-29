@@ -10,6 +10,8 @@ import { GameRecovery } from './../src/game/game-recovery.service.js';
 import {
   GAME_PAUSE_JOB,
   HEARTBEAT_KEY,
+  INSTANCE_STALE_AFTER_MS,
+  INSTANCES_KEY,
   RECOVERY_LOCK_KEY,
   ROUND_END_JOB,
   ROUND_TIMERS_QUEUE,
@@ -113,7 +115,7 @@ describe('Game recovery (e2e)', () => {
 
   beforeEach(async () => {
     await queue.obliterate({ force: true });
-    await redis.del(RECOVERY_LOCK_KEY);
+    await redis.del(RECOVERY_LOCK_KEY, INSTANCES_KEY);
     await cleanUp(dataSource, 'TRUNCATE "users" CASCADE');
     players = [];
     for (const nickname of ['Alice', 'Bob', 'Carol', 'Dave']) {
@@ -327,5 +329,69 @@ describe('Game recovery (e2e)', () => {
     } finally {
       if (!closed) await third.app.close();
     }
+  });
+
+  describe('the instance registry', () => {
+    /** An entry of an instance whose last heartbeat was so long ago, on Redis's clock. */
+    const ghost = async (id: string, ms: number) => {
+      const [seconds, micros] = await redis.time();
+      const now = Number(seconds) * 1_000 + Math.floor(Number(micros) / 1_000);
+      await redis.zadd(INSTANCES_KEY, now - ms, id);
+    };
+
+    it('keeps an entry of every instance, and has a stale one removed and reported once', async () => {
+      const lost: number[] = [];
+      const subscriptions = [kit.first, kit.second].map((instance) =>
+        instance.app.get(GameRecovery).instancesLost$.subscribe((ms) => lost.push(ms)),
+      );
+      await ghost('fresh', 1_000);
+      await ghost('dead', INSTANCE_STALE_AFTER_MS + 1_000);
+
+      try {
+        await Promise.all([recovery().beat(), kit.second.app.get(GameRecovery).beat()]);
+      } finally {
+        subscriptions.forEach((subscription) => subscription.unsubscribe());
+      }
+
+      expect(lost).toHaveLength(1);
+      expect(lost[0]).toBeGreaterThan(0);
+      expect(lost[0]).toBeLessThanOrEqual(INSTANCE_STALE_AFTER_MS + 2_000);
+      const entries = await redis.zrange(INSTANCES_KEY, 0, -1);
+      expect(entries).toHaveLength(3);
+      expect(entries).toContain('fresh');
+      expect(entries).not.toContain('dead');
+    });
+
+    it('has every running game checked when an instance is gone with its sockets', async () => {
+      const game = await startGame();
+      const explainerId = game.state.round!.explainerId;
+      const third = await startApp(new PasswordHasher({ logN: 10 }));
+      let closed = false;
+      try {
+        // The explainer's only socket is on an instance that stops: it checks
+        // nothing on its way out, and the client does not come back.
+        await kit.connect(
+          players.find((p) => p.id === explainerId)!,
+          third,
+        );
+        game.socketOf.get(explainerId)!.disconnect();
+        await sleep(500);
+        await third.app.close();
+        closed = true;
+        await sleep(500);
+        expect(await gameRow(game.gameId)).toMatchObject({ status: 'active' });
+        const watcher = [...game.socketOf].find(([id]) => id !== explainerId)![1];
+        const paused = gameStateWhere(watcher, (state) => state.status === 'paused');
+
+        await ghost('third', INSTANCE_STALE_AFTER_MS + 1_000);
+        await recovery().beat();
+
+        // Two on two: the explainer's team is short, so the game pauses.
+        await paused;
+        expect(await gameRow(game.gameId)).toMatchObject({ status: 'paused' });
+      } finally {
+        if (!closed) await third.app.close();
+      }
+    });
   });
 });

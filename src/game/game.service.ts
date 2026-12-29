@@ -352,8 +352,12 @@ export class GameService {
    *
    * The caller reads `online` before the lock, so it may be stale: it calls
    * again until nothing changes, and the last call sees who is there.
+   *
+   * `goneForMs`: after an instance died unseen, how long ago that was; an
+   * explainer found without a socket then has that much less time to come
+   * back, as their socket went with it.
    */
-  async syncPresence(code: string, online: ReadonlySet<string>): Promise<boolean> {
+  async syncPresence(code: string, online: ReadonlySet<string>, goneForMs = 0): Promise<boolean> {
     const game = await this.games.findRunningByCode(code);
     if (!game) return false;
     const synced = await this.dataSource.transaction(async (manager) => {
@@ -435,6 +439,7 @@ export class GameService {
               manager,
               round.id,
               EXPLAINER_AWAY_SECONDS,
+              goneForMs,
             );
             await this.timers.scheduleExplainerAway(round.id, until!);
             changed = true;
@@ -472,6 +477,11 @@ export class GameService {
         this.logger.error(`Could not recover game ${gameId}`, error);
       }
     }
+  }
+
+  /** The codes of the rooms with a running game. */
+  async findRunningCodes(): Promise<string[]> {
+    return await this.games.findRunningCodes();
   }
 
   /** The players of the room's running game, gone ones too; null when none runs. */
