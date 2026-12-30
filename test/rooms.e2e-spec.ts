@@ -101,9 +101,13 @@ describe('Rooms (e2e)', () => {
 
   const settings = () => ({ language: 'en', themeId: animals, roundSeconds: 60 });
 
-  /** A room created by the player, its code. */
-  const createRoom = async (player: Player) =>
-    ((await api(player).create(settings()).expect(201)).body as RoomBody).code;
+  /** A room created by the player, its code. `changes` then holds only what follows. */
+  const createRoom = async (player: Player) => {
+    const { body } = await api(player).create(settings()).expect(201);
+    const { code } = body as RoomBody;
+    changes = changes.filter((change) => change.code !== code);
+    return code;
+  };
 
   /** Users who join the room straight in the table, for a full room. */
   const fillRoom = async (code: string, count: number) => {
@@ -225,6 +229,7 @@ describe('Rooms (e2e)', () => {
           { userId: alice.id, nickname: 'Alice', teamNo: null, joinedAt: expect.any(String) },
         ],
       });
+      expect(changes).toEqual([{ code: (body as RoomBody).code, joined: alice.id }]);
     });
 
     it('plays to 30 when targetScore is left out', async () => {

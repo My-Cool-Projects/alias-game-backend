@@ -222,6 +222,35 @@ describe('Game lobby (e2e)', () => {
       ]);
       expect((await carolSees).version).toBe(1);
     });
+
+    it('reach the sockets of who creates a room: they get it and follow it from then on', async () => {
+      const here = await connect(alice);
+      const there = await connect(alice, second);
+      const snapshots = [here, there].map((socket) => waitFor<RoomState>(socket, 'room:state'));
+      const histories = [here, there].map((socket) => waitFor(socket, 'chat:history'));
+
+      const code = await createRoom(alice);
+
+      for (const snapshot of await Promise.all(snapshots)) {
+        expect(snapshot).toMatchObject({
+          code,
+          version: 0,
+          players: [{ userId: alice.id, online: true }],
+        });
+      }
+      expect(await Promise.all(histories)).toEqual([
+        { code, messages: [] },
+        { code, messages: [] },
+      ]);
+
+      const joins = [here, there].map((socket) =>
+        stateWhere(socket, (state) => state.version === 1),
+      );
+      await rest(bob, 'post', `/rooms/${code}/join`).expect(200);
+      for (const { players } of await Promise.all(joins)) {
+        expect(players.map((player) => player.userId)).toEqual([alice.id, bob.id]);
+      }
+    });
   });
 
   describe('team:join', () => {
