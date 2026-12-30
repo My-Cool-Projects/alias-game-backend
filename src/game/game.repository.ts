@@ -318,9 +318,15 @@ export class GameRepository {
     return rows[0]!.explainerAwayUntil;
   }
 
-  /** Puts a word on the round's screen: the one pending word. */
-  async showWord(manager: EntityManager, roundId: string, wordId: number): Promise<void> {
+  /** Puts a word on the round's screen: the one pending word. Returns its number in the round. */
+  async showWord(manager: EntityManager, roundId: string, wordId: number): Promise<number> {
     await manager.getRepository(RoundWord).insert({ roundId, wordId });
+    return await this.countWords(manager, roundId);
+  }
+
+  /** How many words the round showed: the number of the one on its screen. Under the game's lock. */
+  async countWords(manager: EntityManager, roundId: string): Promise<number> {
+    return await manager.getRepository(RoundWord).countBy({ roundId });
   }
 
   /** Resolves the round's pending word with the result; null when none is pending. */
@@ -488,21 +494,36 @@ export class GameRepository {
     return new Map(rows.map(({ userId, turns }) => [userId, Number(turns)]));
   }
 
-  /** The word on the screen of the game's active round, with its round; null when none. */
-  async findShownWord(
-    gameId: string,
-  ): Promise<{ number: number; explainerId: string; text: string } | null> {
-    const shown = await this.roundWords.findOne({
-      where: { result: 'pending', round: { gameId, status: 'active' } },
-      relations: { round: true, word: true },
-    });
-    return (
-      shown && {
-        number: shown.round!.number,
-        explainerId: shown.round!.explainerId,
-        text: shown.word!.text,
-      }
-    );
+  /**
+   * The word on the screen of the game's active round, with its round; null
+   * when none. One statement, as the caller holds no lock: read apart, the
+   * number could already be that of the next word.
+   */
+  async findShownWord(gameId: string): Promise<{
+    number: number;
+    wordNumber: number;
+    explainerId: string;
+    text: string;
+  } | null> {
+    const shown = await this.roundWords
+      .createQueryBuilder('shown')
+      .innerJoin('shown.round', 'round')
+      .innerJoin('shown.word', 'word')
+      .select('round.number', 'number')
+      .addSelect('round.explainerId', 'explainerId')
+      .addSelect('word.text', 'text')
+      .addSelect(
+        (query) =>
+          query
+            .select('COUNT(*)::int')
+            .from(RoundWord, 'counted')
+            .where('counted.roundId = shown.roundId'),
+        'wordNumber',
+      )
+      .where('round.gameId = :gameId', { gameId })
+      .andWhere(`round.status = 'active' AND shown.result = 'pending'`)
+      .getRawOne<{ number: number; wordNumber: number; explainerId: string; text: string }>();
+    return shown ?? null;
   }
 
   async findTeams(gameId: string): Promise<GameTeam[]> {

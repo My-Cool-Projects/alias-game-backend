@@ -22,6 +22,7 @@ import { RoomCodeParamDto } from '../rooms/dto/room-code-param.dto.js';
 import { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomChange } from '../rooms/rooms.types.js';
 import { ChatMessageDto } from './dto/chat-message.dto.js';
+import { SkipWordDto } from './dto/skip-word.dto.js';
 import { GameAckFilter } from './game-ack.filter.js';
 import { GameRecovery } from './game-recovery.service.js';
 import {
@@ -169,9 +170,9 @@ export class PlayGateway
   @SubscribeMessage(CLIENT_EVENTS.wordSkip)
   async skip(
     @ConnectedSocket() socket: Socket,
-    @MessageBody() { code }: RoomCodeParamDto,
+    @MessageBody() { code, wordNumber }: SkipWordDto,
   ): Promise<GameAck> {
-    await this.game.skip(requireUserId(socket), code);
+    await this.game.skip(requireUserId(socket), code, wordNumber);
     return OK;
   }
 

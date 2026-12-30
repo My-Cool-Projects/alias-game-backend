@@ -292,6 +292,7 @@ Keep it in memory only.
 {
   code: string;
   number: number; // the round it belongs to: drop a word of an older round
+  wordNumber: number; // 1, 2, ... in the round: drop an older word; name it in word:skip
   text: string;
 }
 ```
@@ -772,18 +773,25 @@ skipped word goes to the end of the deck.
 ```ts
 {
   code: string;
+  wordNumber?: number; // of word:assigned: the word on the explainer's screen
 }
 ```
+
+**Send `wordNumber`.** The word may be guessed just before the skip arrives.
+With the number the skip is then refused as `WORD_CHANGED` and changes
+nothing; without it, the next word is skipped and costs a point. A skip sent
+again after a lost acknowledgement never counts twice either.
 
 The room gets `word:skipped` and `score:updated`, the explainer the next word.
 When the skipped word is the only one left, the skip counts and the game ends
 at once (`game:ended`, `noWords`).
 
-| `code`              | When                                       |
-| ------------------- | ------------------------------------------ |
-| `NOT_IN_ROOM`       | The user is not a player of this room.     |
-| `GAME_NOT_RUNNING`  | The room plays no game.                    |
-| `ROUND_NOT_ACTIVE`  | No round runs, or its deadline has passed. |
-| `NOT_EXPLAINER`     | The user does not explain this round.      |
-| `SKIP_LIMIT`        | The round's skips are used.                |
-| `VALIDATION_FAILED` | `code` is not a room code.                 |
+| `code`              | When                                        |
+| ------------------- | ------------------------------------------- |
+| `NOT_IN_ROOM`       | The user is not a player of this room.      |
+| `GAME_NOT_RUNNING`  | The room plays no game.                     |
+| `ROUND_NOT_ACTIVE`  | No round runs, or its deadline has passed.  |
+| `NOT_EXPLAINER`     | The user does not explain this round.       |
+| `WORD_CHANGED`      | `wordNumber` is not the word on the screen. |
+| `SKIP_LIMIT`        | The round's skips are used.                 |
+| `VALIDATION_FAILED` | `code` is not a room code.                  |

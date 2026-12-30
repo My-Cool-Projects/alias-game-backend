@@ -199,7 +199,7 @@ describe('Game pauses (e2e)', () => {
       const left = msBetween(state.round!.endsAt!, state.serverTime);
       expect(left).toBeLessThanOrEqual(frozen!.remainingMs!);
       expect(left).toBeGreaterThan(frozen!.remainingMs! - 5_000);
-      expect(await word).toMatchObject({ code: game.code, number: 1 });
+      expect(await word).toMatchObject({ code: game.code, number: 1, wordNumber: 1 });
       // The round's timer follows its new deadline.
       const roundId = (await roundRow(game.gameId, 1)).id as string;
       const timer = (await timerJob(queue, ROUND_END_JOB, roundId))!;

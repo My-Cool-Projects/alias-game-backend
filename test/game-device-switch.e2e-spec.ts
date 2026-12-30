@@ -166,7 +166,7 @@ describe('Game, another device (e2e)', () => {
     // The new device sees the word on the screen, and explains on.
     const word = waitFor<WordAssigned>(socket, 'word:assigned');
     expect(await send(socket, 'room:sync')).toEqual({ ok: true });
-    expect(await word).toEqual({ code: game.code, number, text: game.word });
+    expect(await word).toEqual({ code: game.code, number, wordNumber: 2, text: game.word });
     expect(scoreOf(await guess(game, guesser, socket), teamNo)).toBe(2);
   });
 
@@ -199,7 +199,7 @@ describe('Game, another device (e2e)', () => {
     const left = new Date(state.round!.endsAt!).getTime() - new Date(state.serverTime).getTime();
     expect(left).toBeLessThanOrEqual(frozen!.remainingMs!);
     expect(left).toBeGreaterThan(frozen!.remainingMs! - 5_000);
-    expect(await word).toEqual({ code: game.code, number, text: game.word });
+    expect(await word).toEqual({ code: game.code, number, wordNumber: 1, text: game.word });
     socket.disconnect();
   });
 
