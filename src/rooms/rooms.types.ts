@@ -70,7 +70,7 @@ export interface RoomView {
  */
 export interface RoomChange {
   code: string;
-  /** A player who joined the room. */
+  /** A player who joined the room, or created it. */
   joined?: string;
   /** A player who left the room, or was removed from it. */
   left?: string;

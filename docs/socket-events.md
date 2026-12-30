@@ -92,8 +92,8 @@ event with the same body; an accepted one gets nothing.
 ### `room:state`
 
 The room's lobby as its players see it. A player's sockets get it when the
-lobby changes (a player joins, leaves or is removed, picks a team, the host
-or the settings change),
+lobby changes (a player creates the room, joins, leaves or is removed, picks
+a team, the host or the settings change),
 whether the change came over the socket or REST, and on `room:sync`.
 
 ```ts
@@ -426,8 +426,8 @@ are not checked yet and no word is masked.
 ### `chat:history`
 
 The room's latest 50 messages, oldest first: to the socket that sent
-`room:sync`, and to every socket of a player who joins the room (over the
-socket or REST, also back in a running game). While a game runs, only
+`room:sync`, and to every socket of a player who creates the room or joins it
+(over the socket or REST, also back in a running game). While a game runs, only
 messages written since it started; in the lobby, only those since the
 room's last game ended (a room that played none: all). Older games' chats
 are kept, but nobody reads them.
@@ -507,7 +507,7 @@ a paused game runs on). The round's deadline and the score do not change.
 Who may send them: any signed-in user, the host events only the room's host;
 the server checks the room and its players itself. A socket is in its user's room from its connection: it gets
 that room's `room:state` and `room:presence` without asking, and follows the
-user into and out of rooms, also those joined or left over REST.
+user into and out of rooms, also those created, joined or left over REST.
 
 ### `room:join`
 

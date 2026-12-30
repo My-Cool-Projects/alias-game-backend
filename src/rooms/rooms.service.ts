@@ -88,7 +88,10 @@ export class RoomsService {
           await this.rooms.insertPlayer(manager, roomId, userId);
           return roomId;
         });
-        return await this.view({ id: roomId });
+        const room = await this.view({ id: roomId });
+        // The creator is a player like any other: their sockets follow them into the room.
+        this.changes.next({ code: room.code, joined: userId });
+        return room;
       } catch (error) {
         const constraint = uniqueViolationConstraint(error);
         if (constraint === 'roomPlayersUserUq') throw alreadyInRoom();
