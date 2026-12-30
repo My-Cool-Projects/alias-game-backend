@@ -69,7 +69,48 @@ docker compose -f docker/prod/docker-compose.yml up -d --wait
 ```
 
 The migrations run by themselves. The first administrator, updates without
-downtime, going back and database copies: [docker/README.md](docker/README.md).
+downtime, going back, saving and restoring the database:
+[docker/README.md](docker/README.md).
+
+## Checks
+
+```bash
+npm run typecheck
+npm run lint
+npm run format:check
+npm test             # unit tests
+npm run test:e2e     # needs Docker: starts its own PostgreSQL and Redis, not the local ones
+npm run build
+```
+
+Run the two test suites one after the other: together they slow each other down
+and may time out. What a change needs before a Pull Request is in
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Structure
+
+```
+src/
+├─ auth/         accounts, sign-in, sessions, roles
+├─ users/        profiles
+├─ rooms/        rooms, teams, the host's rights
+├─ game/         rounds, turns, answers, score, pauses, recovery after a downtime
+├─ chat/         messages of a room and a game
+├─ words/        the dictionary: themes and words
+├─ stats/        statistics of the players
+├─ email/        emails and their queue
+├─ maintenance/  regular clean-up of old data
+├─ settings/     settings of the server: the maintenance mode
+├─ cli/          commands: create an administrator, maintenance mode
+├─ database/     connection and migrations
+├─ config/       environment variables and their validation
+├─ redis/, queue/, websockets/, throttling/, logging/, health/, docs/
+│                infrastructure: Redis, BullMQ, sockets, rate limits, logs, checks, Swagger UI
+└─ common/       used by several modules
+test/            end-to-end tests
+docker/          the databases for local work, the servers
+docs/            the events of the game socket
+```
 
 ## Create an administrator
 
@@ -114,3 +155,28 @@ answer):
 POST /api/v1/admin/themes   { "code": "travel", "titles": { "en": "Travel", "ru": "Путешествия", "uk": "Подорожі" } }
 POST /api/v1/admin/words    { "themeId": 1, "language": "en", "texts": ["lighthouse", "suitcase"] }
 ```
+
+## Common problems
+
+- **`Invalid environment variables`** at the start: the lines below it name each
+  variable and what is wrong. Compare `.env` with `.env.example`: a pull may
+  have brought a new one. Restart the app after changing `.env`.
+- **A port is already in use**: change `PORT`, `DATABASE_PORT` or `REDIS_PORT` in
+  `.env`. If `PORT` changes, change `BACKEND_URL` of the frontend too.
+- **`password authentication failed`**: PostgreSQL takes `DATABASE_PASSWORD` only
+  when it creates its volume, so a later change in `.env` does not reach it. Put
+  the earlier password back, or change it in the database with
+  `ALTER USER <DATABASE_USER> PASSWORD '<new password>'`.
+- **`relation ... does not exist`**: run `npm run migration:run`.
+- **A room cannot be created (`THEME_NOT_PLAYABLE`)**: the theme has no words in
+  the language of the game. [Fill the dictionary](#fill-the-dictionary).
+- **No email arrives**: locally they are all in Mailpit, http://localhost:8025. An
+  SMTP server without TLS is refused, except on `localhost` and `*.localhost`.
+- **The sign-in is lost after a reload**: the session cookie is `Secure`, so a
+  browser keeps it only over HTTPS or on `localhost`.
+- **REST works, but the socket is refused**: add the address of the site, as the
+  browser shows it, to `CORS_ORIGINS`.
+- **`429 Too Many Requests`** while testing locally: set `THROTTLE_ENABLED=false`.
+  Production does not start with it.
+- **On a server, one player's requests use up the limit of all**: the backend sees
+  the address of Nginx only. Check `X-Forwarded-For` and `TRUST_PROXY`.
