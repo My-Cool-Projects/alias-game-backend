@@ -1,0 +1,127 @@
+# The backend of the production server: two instances, PostgreSQL and Redis.
+# Variables: .env.example here, copied to .env beside it. Commands: docker/README.md.
+name: alias-api-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+x-app: &app
+  image: ${API_IMAGE:?set API_IMAGE}:${API_TAG:?set API_TAG}
+  init: true
+  logging: *logging
+  environment: &environment
+    NODE_ENV: production
+    PORT: 3000
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    FRONTEND_URL: ${FRONTEND_URL:?set FRONTEND_URL}
+    CORS_ORIGINS: ${CORS_ORIGINS:-${FRONTEND_URL}}
+    SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+    TRUST_PROXY: ${TRUST_PROXY:-1}
+    DATABASE_HOST: postgres
+    DATABASE_PORT: 5432
+    DATABASE_USER: ${DATABASE_USER:?set DATABASE_USER}
+    DATABASE_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD}
+    DATABASE_NAME: ${DATABASE_NAME:?set DATABASE_NAME}
+    DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    SMTP_URL: ${SMTP_URL:?set SMTP_URL}
+    MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+    ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET:?set ACCESS_TOKEN_SECRET}
+
+x-api: &api
+  <<: *app
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/ready']
+    interval: 10s
+    timeout: 5s
+    retries: 3
+    start_period: 30s
+    start_interval: 1s
+  # Running jobs and requests are finished first.
+  stop_grace_period: 60s
+  ulimits:
+    nofile: 65535
+
+services:
+  api1:
+    <<: *api
+    ports:
+      # For the Nginx of this server only.
+      - '127.0.0.1:${API1_PORT:-3001}:3000'
+
+  api2:
+    <<: *api
+    ports:
+      - '127.0.0.1:${API2_PORT:-3002}:3000'
+
+  # Runs once, before the instances start. It does nothing when there are no new migrations.
+  migrate:
+    <<: *app
+    command:
+      ['node', 'node_modules/typeorm/cli.js', 'migration:run', '-d', 'dist/database/data-source.js']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      # Used only when the volume is empty. Later, change the password in the database too.
+      POSTGRES_USER: ${DATABASE_USER}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+      POSTGRES_DB: ${DATABASE_NAME}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the socket answers already while the database is being created.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+      start_interval: 1s
+    # Time to write everything down.
+    stop_grace_period: 60s
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      # redis-cli reads it.
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # noeviction is required by BullMQ: evicted keys would lose jobs.
+    command:
+      [
+        'sh',
+        '-c',
+        'exec redis-server --appendonly yes --maxmemory-policy noeviction --requirepass "$$REDISCLI_AUTH"',
+      ]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli ping | grep -q PONG']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  postgres-data:
+  redis-data:
