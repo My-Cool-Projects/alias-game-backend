@@ -40,7 +40,7 @@ export enum ValidationErrorCode {
   INVALID_EMAIL = 'INVALID_EMAIL',
   /** The new email is the account's current one. */
   SAME_EMAIL = 'SAME_EMAIL',
-  /** Allowed: Latin or Cyrillic (ru, uk) letters, digits, "_" and "-". */
+  /** Allowed: English letters, digits, "_" and "-". */
   INVALID_NICKNAME_CHARACTERS = 'INVALID_NICKNAME_CHARACTERS',
   /** Theme codes: lower-case Latin letters and digits in hyphen-separated parts, e.g. `sci-fi`. */
   INVALID_THEME_CODE = 'INVALID_THEME_CODE',

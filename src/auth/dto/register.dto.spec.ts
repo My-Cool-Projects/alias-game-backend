@@ -26,19 +26,29 @@ describe('RegisterDto', () => {
     expect(dto.nickname).toBe('Player_1');
   });
 
-  it.each(['Вася-Pro', 'Їжак_2', 'ёжик', 'abc', 'A'.repeat(20)])(
+  it.each(['Vasya-Pro', 'Player_2', '123', 'abc', 'A'.repeat(20)])(
     'accepts the nickname %j',
     (nickname) => {
       expect(check({ ...valid, nickname }).failed).toEqual([]);
     },
   );
 
-  it.each(['ab', 'A'.repeat(21), 'with space', 'emoji😀', 'dot.name', '名字abc', ''])(
-    'rejects the nickname %j',
-    (nickname) => {
-      expect(check({ ...valid, nickname }).failed).toEqual(['nickname']);
-    },
-  );
+  it.each([
+    'ab',
+    'A'.repeat(21),
+    'with space',
+    'emoji😀',
+    'dot.name',
+    '名字abc',
+    'Вася-Pro',
+    'Їжак_2',
+    'José',
+    // Look-alike: the "а" is Cyrillic.
+    'Plаyer',
+    '',
+  ])('rejects the nickname %j', (nickname) => {
+    expect(check({ ...valid, nickname }).failed).toEqual(['nickname']);
+  });
 
   it.each(['not-an-email', '', `${'a'.repeat(250)}@example.com`])(
     'rejects the email %j',

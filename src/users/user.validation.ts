@@ -35,7 +35,7 @@ export const IsUserEmail = () =>
     IsEmail({}, { message: ValidationErrorCode.INVALID_EMAIL }),
   );
 
-/** Trimmed; Latin or Cyrillic (ru, uk) letters, digits, "_" and "-". */
+/** Trimmed; English letters, digits, "_" and "-". */
 export const IsNickname = () =>
   applyDecorators(
     ApiProperty({

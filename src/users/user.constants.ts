@@ -7,10 +7,10 @@ export const NICKNAME_MAX_LENGTH = 20;
 export const NICKNAME_MIN_LENGTH = 3;
 
 /**
- * Letters of the supported languages (Latin, Russian and Ukrainian Cyrillic),
- * digits, "_" and "-". Other scripts are refused: they make look-alike nicknames.
+ * English letters, digits, "_" and "-". Other alphabets, Cyrillic included, are
+ * refused: they make look-alike nicknames.
  */
-export const NICKNAME_PATTERN = /^[A-Za-zА-Яа-яЁёІіЇїЄєҐґ0-9_-]+$/;
+export const NICKNAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /** Long enough for passphrases and password managers; the hash size does not depend on it. */
 export const PASSWORD_MIN_LENGTH = 8;
