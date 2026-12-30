@@ -11,7 +11,7 @@ import { GamePlayer } from './game-player.entity.js';
 import { GameTeam } from './game-team.entity.js';
 import { OPEN_ROUND_STATUSES, RUNNING_GAME_STATUSES } from './game.constants.js';
 import { Game } from './game.entity.js';
-import type { RoundWordResult, ScoreChange, TeamValues } from './game.types.js';
+import type { GuessedWord, RoundWordResult, ScoreChange, TeamValues } from './game.types.js';
 import { RoundWord } from './round-word.entity.js';
 import { Round } from './round.entity.js';
 import { ScoreEvent } from './score-event.entity.js';
@@ -539,5 +539,18 @@ export class GameRepository {
     return await this.rounds.findOne({
       where: { gameId, status: In([...OPEN_ROUND_STATUSES]) },
     });
+  }
+
+  /** The words guessed in the round, in order. Never the one on the screen, nor a skipped one. */
+  async findGuessedWords(roundId: string): Promise<GuessedWord[]> {
+    return await this.roundWords
+      .createQueryBuilder('shown')
+      .innerJoin('shown.word', 'word')
+      .select('word.text', 'text')
+      .addSelect('shown.guessedBy', 'guessedBy')
+      .where(`shown.roundId = :roundId AND shown.result = 'guessed'`, { roundId })
+      .orderBy('shown.shownAt', 'ASC')
+      .addOrderBy('shown.id', 'ASC')
+      .getRawMany<GuessedWord>();
   }
 }

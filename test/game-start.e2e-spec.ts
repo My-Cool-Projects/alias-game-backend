@@ -111,6 +111,7 @@ describe('Game start (e2e)', () => {
         remainingMs: null,
         explainerAwayUntil: null,
         skipsUsed: 0,
+        guessedWords: [],
       },
       serverTime: expect.any(String),
     });
