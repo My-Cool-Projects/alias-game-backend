@@ -117,6 +117,7 @@ export const GAME_ERROR_CODES = {
   roundNotActive: 'ROUND_NOT_ACTIVE',
   notYourTurn: 'NOT_YOUR_TURN',
   skipLimit: 'SKIP_LIMIT',
+  wordChanged: 'WORD_CHANGED',
   gamePaused: 'GAME_PAUSED',
 } as const;
 

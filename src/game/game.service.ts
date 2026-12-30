@@ -30,6 +30,7 @@ import {
   roundNotActive,
   roundNotReady,
   skipLimit,
+  wordChanged,
 } from './game.errors.js';
 import { GameRepository, type LockedGame, type RoundWordText } from './game.repository.js';
 import type {
@@ -151,7 +152,7 @@ export class GameService {
           round.id,
           game.room!.roundSeconds,
         );
-        await this.games.showWord(manager, round.id, word.id);
+        const wordNumber = await this.games.showWord(manager, round.id, word.id);
         await this.games.bumpVersion(manager, game.id);
         // Before the commit: a failed commit leaves a timer that finds the round not active.
         await this.timers.scheduleEnd(round.id, endsAt);
@@ -166,7 +167,7 @@ export class GameService {
             endsAt,
             serverTime: new Date(),
           },
-          word: { code, number: round.number, text: word.text },
+          word: { code, number: round.number, wordNumber, text: word.text },
         };
       });
     } catch (error) {
@@ -263,10 +264,20 @@ export class GameService {
    * word comes up. The skipped word goes to the end of the pool; when it is
    * the only one left, the skip still counts and the game ends at once by
    * score (decision of 28.12.2026).
+   *
+   * With `wordNumber`, only that word is skipped: when it was guessed, or
+   * skipped by an earlier try, just before, nothing changes (WORD_CHANGED).
    */
-  async skip(userId: string, code: string): Promise<void> {
+  async skip(userId: string, code: string, wordNumber?: number): Promise<void> {
     await this.changeActiveRound(userId, code, async (manager, active, held) => {
       if (userId !== active.round.explainerId) throw notExplainer();
+      // Before the limit: a repeated last skip is a word that is gone, not a fourth skip.
+      if (
+        wordNumber !== undefined &&
+        wordNumber !== (await this.games.countWords(manager, active.round.id))
+      ) {
+        throw wordChanged();
+      }
       if (!canSkip(active.round.skipsUsed, rulesOf(active.game))) throw skipLimit();
       const shown = await this.games.findPendingWord(manager, active.round.id);
       // An active round always shows a word.
@@ -428,7 +439,12 @@ export class GameService {
             if (shown) {
               outcome.change.word = {
                 userId: round.explainerId,
-                assigned: { code, number: round.number, text: shown.text },
+                assigned: {
+                  code,
+                  number: round.number,
+                  wordNumber: await this.games.countWords(manager, round.id),
+                  text: shown.text,
+                },
               };
             }
           }
@@ -503,7 +519,8 @@ export class GameService {
     if (!game) return null;
     const shown = await this.games.findShownWord(game.id);
     if (shown?.explainerId !== userId) return null;
-    return { code, number: shown.number, text: shown.text };
+    const { number, wordNumber, text } = shown;
+    return { code, number, wordNumber, text };
   }
 
   /** The running game of the room with this code, as players see it; null when none runs. */
@@ -774,12 +791,12 @@ export class GameService {
       return { roundEnded, gameEnded };
     }
     held.word = word;
-    await this.games.showWord(manager, round.id, word.id);
+    const wordNumber = await this.games.showWord(manager, round.id, word.id);
     await this.games.bumpVersion(manager, game.id);
     return {
       word: {
         userId: round.explainerId,
-        assigned: { code, number: round.number, text: word.text },
+        assigned: { code, number: round.number, wordNumber, text: word.text },
       },
     };
   }

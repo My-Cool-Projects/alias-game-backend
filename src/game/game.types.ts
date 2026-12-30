@@ -150,6 +150,8 @@ export interface WordAssigned {
   code: string;
   /** The round the word belongs to. */
   number: number;
+  /** Which word of the round it is: 1, 2, ...; `word:skip` names it. */
+  wordNumber: number;
   text: string;
 }
 

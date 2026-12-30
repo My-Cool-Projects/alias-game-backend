@@ -429,6 +429,51 @@ describe('Game play (e2e)', () => {
       ]);
     });
 
+    it('skips only the word it names: one guessed or skipped meanwhile changes nothing', async () => {
+      const game = await startGame();
+      const explainer = explainerOf(game);
+      const first = waitFor<WordAssigned>(explainer, 'word:assigned');
+      await startRound(game);
+      expect(await first).toMatchObject({ number: 1, wordNumber: 1 });
+      const skip = (wordNumber?: unknown) =>
+        send(explainer, 'word:skip', { code: game.code, wordNumber });
+      const changed = { ok: false, code: 'WORD_CHANGED' };
+
+      // The guess comes first, the skip was meant for the guessed word.
+      const second = waitFor<WordAssigned>(explainer, 'word:assigned');
+      await guess(game);
+      expect((await second).wordNumber).toBe(2);
+      expect(await skip(1)).toEqual(changed);
+      expect((await sync(game)).round!.skipsUsed).toBe(0);
+      expect(await scoreEvents()).toEqual([{ reason: 'guessed', delta: 1 }]);
+
+      // Sent twice at once, a skip counts once; the last allowed one too.
+      for (const wordNumber of [2, 3, 4]) {
+        const next = waitFor<WordAssigned>(explainer, 'word:assigned');
+        expect(await Promise.all([skip(wordNumber), skip(wordNumber)])).toEqual(
+          expect.arrayContaining([{ ok: true }, changed]),
+        );
+        expect((await next).wordNumber).toBe(wordNumber + 1);
+      }
+      expect((await sync(game)).round!.skipsUsed).toBe(3);
+      expect(await skip(5)).toEqual({ ok: false, code: 'SKIP_LIMIT' });
+    });
+
+    it.each([
+      [null, 'MUST_BE_INTEGER'],
+      ['1', 'MUST_BE_INTEGER'],
+      [1.5, 'MUST_BE_INTEGER'],
+      [0, 'OUT_OF_RANGE'],
+    ])('refuses %j as the number of a word', async (wordNumber, code) => {
+      const game = await startGame();
+      await startRound(game);
+      expect(await send(explainerOf(game), 'word:skip', { code: game.code, wordNumber })).toEqual({
+        ok: false,
+        code: 'VALIDATION_FAILED',
+        details: [{ field: 'wordNumber', code }],
+      });
+    });
+
     it('refuses a fourth skip in a round, and a skip by anyone but the explainer', async () => {
       const game = await startGame();
       await startRound(game);

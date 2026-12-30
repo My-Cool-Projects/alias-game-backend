@@ -131,7 +131,7 @@ describe('Game rounds (e2e)', () => {
       ).toEqual({ ok: true });
 
       const word = await assigned;
-      expect(word).toEqual({ code: game.code, number: 1, text: expect.any(String) });
+      expect(word).toEqual({ code: game.code, number: 1, wordNumber: 1, text: expect.any(String) });
       expect(WORDS).toContain(word.text);
       const [roundStarted] = await Promise.all(started);
       expect(roundStarted).toEqual({

@@ -47,6 +47,12 @@ export const skipLimit = () =>
     errorCode: GAME_ERROR_CODES.skipLimit,
   });
 
+/** The word the explainer meant to skip is off the screen: guessed or skipped meanwhile. */
+export const wordChanged = () =>
+  new ConflictException('Another word is on the screen', {
+    errorCode: GAME_ERROR_CODES.wordChanged,
+  });
+
 /** The game waits for a team to have two connected players again. */
 export const gamePaused = () =>
   new ConflictException('The game is paused', { errorCode: GAME_ERROR_CODES.gamePaused });
