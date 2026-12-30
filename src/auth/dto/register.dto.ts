@@ -9,7 +9,7 @@ export class RegisterDto {
   email!: string;
 
   /**
-   * 3-20 characters: Latin or Cyrillic (ru, uk) letters, digits, "_" and "-".
+   * 3-20 characters: English letters, digits, "_" and "-".
    * Unique regardless of case; shown as typed.
    */
   @IsNickname()

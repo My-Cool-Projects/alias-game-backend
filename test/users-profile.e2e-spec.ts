@@ -121,6 +121,7 @@ describe('Profile update (e2e)', () => {
   it.each([
     [{ nickname: 'ab' }, 'nickname', 'MIN_STRING_LENGTH_3'],
     [{ nickname: 'bad name!' }, 'nickname', 'INVALID_NICKNAME_CHARACTERS'],
+    [{ nickname: 'Вася' }, 'nickname', 'INVALID_NICKNAME_CHARACTERS'],
     [{ nickname: null }, 'nickname', 'MUST_BE_STRING'],
     [{ uiLocale: 'de' }, 'uiLocale', 'INVALID_LOCALE'],
     [{ email: 'new@example.com' }, 'email', 'PROPERTY_NOT_ALLOWED'],

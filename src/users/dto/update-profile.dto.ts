@@ -11,7 +11,7 @@ import { IsNickname } from '../user.validation.js';
  */
 export class UpdateProfileDto {
   /**
-   * 3-20 characters: Latin or Cyrillic (ru, uk) letters, digits, "_" and "-".
+   * 3-20 characters: English letters, digits, "_" and "-".
    * Unique regardless of case; shown as typed.
    */
   // IsNickname() documents the field as required: here it is optional.
