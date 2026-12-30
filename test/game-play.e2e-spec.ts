@@ -271,6 +271,38 @@ describe('Game play (e2e)', () => {
       expect(await scoreEvents()).toEqual([{ reason: 'guessed', delta: 1 }]);
     });
 
+    it('tells the guessed words of the round in its snapshots, and no other word', async () => {
+      const game = await startGame();
+      await startRound(game);
+      expect(game.state.round!.guessedWords).toEqual([]);
+      const guesserId = [...game.socketOf].find(([, socket]) => socket === guesserOf(game))![0];
+      const first = shownWord(game);
+      const pushed = gameStateWhere(
+        opponentOf(game),
+        (state) => state.round!.guessedWords.length > 0,
+      );
+      await guess(game);
+      expect((await pushed).round!.guessedWords).toEqual([{ text: first, guessedBy: guesserId }]);
+
+      const skipped = shownWord(game);
+      const next = waitFor<WordAssigned>(explainerOf(game), 'word:assigned');
+      expect(await send(explainerOf(game), 'word:skip', { code: game.code })).toEqual({ ok: true });
+      await next;
+      const last = shownWord(game);
+      await guess(game);
+
+      const state = await sync(game);
+      expect(state.round!.guessedWords).toEqual([
+        { text: first, guessedBy: guesserId },
+        { text: last, guessedBy: guesserId },
+      ]);
+      expect(JSON.stringify(state)).not.toContain(skipped);
+      expect(JSON.stringify(state)).not.toContain(shownWord(game));
+
+      await timeOut(game);
+      expect(game.state.round).toMatchObject({ number: 2, guessedWords: [] });
+    });
+
     it('changes nothing for a wrong answer', async () => {
       const game = await startGame();
       await startRound(game);

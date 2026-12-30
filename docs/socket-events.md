@@ -202,6 +202,7 @@ and a player's socket on `room:sync` while a game runs. When the game ends,
     remainingMs: number | null; // time left of a paused round
     explainerAwayUntil: string | null; // the explainer has no socket: the round ends then unless they come back
     skipsUsed: number;
+    guessedWords: { text: string; guessedBy: string }[]; // of this round, in order; guessedBy: userId
   } | null;
   serverTime: string; // the server's clock when the snapshot was made
 }
@@ -211,6 +212,9 @@ and a player's socket on `room:sync` while a game runs. When the game ends,
 change of the game. **Keep a snapshot only if its `version` is higher than the
 one held.** A round is `ready` from its start until its explainer starts it.
 Count a timer down from `endsAt` against `serverTime`, not the client's clock.
+`guessedWords` has what `word:guessed` told so far in this round, for a client
+that reloaded or missed it. The two may overlap: keep each `text` once, a word
+is guessed once in a game. Skipped words are not told: they are in the deck.
 `left`: the player left the room during the game; they may `room:join` back
 into their team while it runs.
 

@@ -532,6 +532,7 @@ export class GameService {
       this.games.findPlayers(game.id),
       this.games.findOpenRound(game.id),
     ]);
+    const guessedWords = round ? await this.games.findGuessedWords(round.id) : [];
     return {
       code,
       version: game.version,
@@ -556,6 +557,7 @@ export class GameService {
         remainingMs: round.remainingMs,
         explainerAwayUntil: round.explainerAwayUntil,
         skipsUsed: round.skipsUsed,
+        guessedWords,
       },
       serverTime: new Date(),
     };

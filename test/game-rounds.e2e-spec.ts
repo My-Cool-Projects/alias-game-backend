@@ -270,6 +270,7 @@ describe('Game rounds (e2e)', () => {
         remainingMs: null,
         explainerAwayUntil: null,
         skipsUsed: 0,
+        guessedWords: [],
       });
       expect(state.players).toContainEqual({
         userId: state.round!.explainerId,

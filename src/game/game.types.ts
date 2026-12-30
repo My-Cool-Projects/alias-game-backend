@@ -110,6 +110,15 @@ export interface GameStateRound {
   /** The explainer has no socket: the round is aborted at this time unless they come back. */
   explainerAwayUntil: Date | null;
   skipsUsed: number;
+  /** The words guessed in this round so far, in order: for a client that missed `word:guessed`. */
+  guessedWords: GuessedWord[];
+}
+
+/** A word guessed in a round, and by whom. */
+export interface GuessedWord {
+  text: string;
+  /** The user's id. */
+  guessedBy: string;
 }
 
 /** `game:state`: the running game of a room as its players see it; never the word. */
