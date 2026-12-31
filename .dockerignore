@@ -1,0 +1,9 @@
+*
+!src
+!nest-cli.json
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+**/.env*
+**/*.spec.ts

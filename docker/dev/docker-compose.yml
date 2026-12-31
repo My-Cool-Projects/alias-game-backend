@@ -1,0 +1,43 @@
+# The backend of the dev server: as in production, but one instance, and emails go to Mailpit.
+# Variables: .env.example here, copied to .env beside it. Commands: docker/README.md.
+name: alias-api-dev
+
+services:
+  api1:
+    extends:
+      file: ../prod/docker-compose.yml
+      service: api1
+    # The tag "dev" moves on with every build.
+    pull_policy: always
+
+  migrate:
+    extends:
+      file: ../prod/docker-compose.yml
+      service: migrate
+    pull_policy: always
+
+  postgres:
+    extends:
+      file: ../prod/docker-compose.yml
+      service: postgres
+
+  redis:
+    extends:
+      file: ../prod/docker-compose.yml
+      service: redis
+
+  mailpit:
+    image: axllent/mailpit:v1
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+          # The app sends emails without TLS only to a name that ends with ".localhost".
+          - mailpit.localhost
+    ports:
+      # The web UI shows links that open accounts: reach it through an SSH tunnel.
+      - '127.0.0.1:${MAILPIT_PORT:-8025}:8025'
+
+volumes:
+  postgres-data:
+  redis-data:
