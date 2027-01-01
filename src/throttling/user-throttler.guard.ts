@@ -6,7 +6,7 @@ import { ThrottlerGuard } from '@nestjs/throttler';
  * TRUST_PROXY). Runs after authentication, so `request.user` is set on routes
  * that need sign-in.
  *
- * HTTP only: socket events get their own limits with the chat.
+ * HTTP only: socket events have limits of their own (SocketLimits, ChatService).
  */
 @Injectable()
 export class UserThrottlerGuard extends ThrottlerGuard {

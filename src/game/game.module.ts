@@ -25,6 +25,7 @@ import { RoundTimers } from './round-timers.js';
 import { RoundWord } from './round-word.entity.js';
 import { Round } from './round.entity.js';
 import { ScoreEvent } from './score-event.entity.js';
+import { SocketLimits } from './socket-limits.service.js';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { ScoreEvent } from './score-event.entity.js';
     RoundTimers,
     RoundTimerProcessor,
     AbandonedRooms,
+    SocketLimits,
   ],
   // For the maintenance job: lobbies nobody is online in close.
   exports: [AbandonedRooms],

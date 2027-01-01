@@ -19,6 +19,7 @@ import {
   userRoom,
 } from './game.constants.js';
 import type { GameSocketData } from './game.types.js';
+import { SocketLimits } from './socket-limits.service.js';
 
 /**
  * Real-time game channel. Transport, Origin check and the Redis adapter come
@@ -29,6 +30,7 @@ import type { GameSocketData } from './game.types.js';
  * (`auth.token`), checked once. Each event is then checked against the
  * session the socket opened with (AccessTokenAuth), and a session that ends
  * closes its sockets on every instance (`session:revoked`, then disconnect).
+ * How many sockets and events a user may have is limited (SocketLimits).
  */
 @WebSocketGateway({ namespace: GAME_NAMESPACE })
 export class GameGateway implements OnGatewayInit<Namespace>, OnModuleDestroy {
@@ -41,6 +43,7 @@ export class GameGateway implements OnGatewayInit<Namespace>, OnModuleDestroy {
   constructor(
     private readonly wsAuth: WsAuthenticator,
     private readonly sessions: ActiveSessionService,
+    private readonly limits: SocketLimits,
   ) {}
 
   afterInit(namespace: Namespace): void {
@@ -68,6 +71,10 @@ export class GameGateway implements OnGatewayInit<Namespace>, OnModuleDestroy {
       if (!result || typeof sid !== 'string') return unauthorized();
 
       const session: SocketSession = { userId: (result.user as User).id, sid };
+      if (!(await this.limits.admit(socket, session.userId))) {
+        return refusal(HANDSHAKE_ERRORS.tooManyConnections);
+      }
+      this.limits.limitEvents(socket, session.userId);
       (socket.data as GameSocketData).session = session;
       await socket.join([userRoom(session.userId), sessionRoom(sid)]);
       // A session that ended between the token check and the join was revoked

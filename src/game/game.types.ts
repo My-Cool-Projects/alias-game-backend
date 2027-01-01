@@ -10,8 +10,8 @@ import type {
 
 /**
  * The acknowledgement of every client event: `{ ok: true }`, or the refusal
- * with the code REST would answer (and `details` of VALIDATION_FAILED and
- * CHAT_RATE_LIMITED).
+ * with the code REST would answer (and `details` of VALIDATION_FAILED,
+ * CHAT_RATE_LIMITED and TOO_MANY_REQUESTS).
  */
 export type GameAck = { ok: true } | GameRefusal;
 
