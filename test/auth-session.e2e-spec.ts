@@ -148,7 +148,8 @@ describe('Sessions (e2e)', () => {
 
       const { body } = await me(old.accessToken).expect(401);
       expect(body).toMatchObject({ statusCode: 401, code: 'SESSION_REPLACED' });
-      await refresh(old.refreshToken).expect(401);
+      const refused = await refresh(old.refreshToken).expect(401);
+      expect(refused.body).toMatchObject({ statusCode: 401, code: 'SESSION_REPLACED' });
 
       await me(current.accessToken).expect(200);
       await refreshed(current.refreshToken);
@@ -177,7 +178,8 @@ describe('Sessions (e2e)', () => {
 
       const { body } = await me(session.accessToken).expect(401);
       expect(body).toMatchObject({ code: 'SESSION_ENDED' });
-      await refresh(session.refreshToken).expect(401);
+      const refused = await refresh(session.refreshToken).expect(401);
+      expect(refused.body).toMatchObject({ statusCode: 401, code: 'SESSION_ENDED' });
     });
 
     it('answers 401 without an access token', async () => {
