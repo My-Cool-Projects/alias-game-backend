@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   AuthenticationStorage,
   type RefreshTokenRecord,
@@ -47,6 +49,12 @@ export class RefreshTokensStore implements RefreshTokenStore {
       ...(token.usedAt && { usedAt: token.usedAt }),
       ...(token.claims && { claims: token.claims as Record<string, unknown> }),
     };
+  }
+
+  /** The record of a token as the client sends it, also of a revoked one. */
+  async findByToken(token: string): Promise<RefreshTokenRecord | undefined> {
+    // As TokenService makes the ids.
+    return await this.getRefreshToken(createHash('sha256').update(token).digest('base64url'));
   }
 
   /**
