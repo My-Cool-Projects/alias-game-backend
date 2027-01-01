@@ -14,6 +14,8 @@ import type { Subscription } from 'rxjs';
 import type { Namespace, Socket } from 'socket.io';
 
 import { ChatService } from '../chat/chat.service.js';
+import type { ChatHistory } from '../chat/chat.types.js';
+import { SharedRuns } from '../common/index.js';
 import { RoomCodeParamDto } from '../rooms/dto/room-code-param.dto.js';
 import { notInRoom } from '../rooms/rooms.errors.js';
 import { RoomsService } from '../rooms/rooms.service.js';
@@ -31,8 +33,9 @@ import {
   userRoom,
 } from './game.constants.js';
 import { GameService } from './game.service.js';
-import type { GameAck, RoomKicked, RoomPresence, RoomState } from './game.types.js';
+import type { GameAck, GameState, RoomKicked, RoomPresence, RoomState } from './game.types.js';
 import { requireUserId, userIdOf } from './socket-user.js';
+import { findSocketsOf } from './user-sockets.js';
 
 const OK: GameAck = { ok: true };
 
@@ -54,6 +57,10 @@ export class LobbyGateway
 {
   private readonly logger = new Logger(LobbyGateway.name);
   private changes: Subscription | undefined;
+  /** What room:sync reads by room: the same for all its players, who ask together after a break. */
+  private readonly roomStates = new SharedRuns<RoomState | null>();
+  private readonly histories = new SharedRuns<ChatHistory>();
+  private readonly gameStates = new SharedRuns<GameState | null>();
 
   @WebSocketServer()
   server!: Namespace;
@@ -176,17 +183,30 @@ export class LobbyGateway
   @SubscribeMessage(CLIENT_EVENTS.roomSync)
   async sync(@ConnectedSocket() socket: Socket): Promise<GameAck> {
     const userId = requireUserId(socket);
-    const room = await this.rooms.findOfUser(userId);
-    if (!room) throw notInRoom();
-    // Also when the user joined while this socket was connecting.
-    await socket.join(roomChannel(room.code));
-    socket.emit(SERVER_EVENTS.roomState, await this.stateOf(room));
-    socket.emit(SERVER_EVENTS.chatHistory, await this.chat.findHistory(room.code));
-    const game = await this.game.findState(room.code);
+    const code = await this.rooms.findCodeOfUser(userId);
+    if (!code) throw notInRoom();
+    // Also when the user joined while this socket was connecting. Before the
+    // snapshots are read: a change after that reaches the socket by itself.
+    await socket.join(roomChannel(code));
+    // Each is sent as soon as it is read: a newer event may be on its way.
+    const room = await this.roomStates.run(code, () => this.findState(code));
+    if (!room?.players.some((player) => player.userId === userId)) {
+      // Left meanwhile.
+      await socket.leave(roomChannel(code));
+      throw notInRoom();
+    }
+    socket.emit(SERVER_EVENTS.roomState, room);
+    socket.emit(
+      SERVER_EVENTS.chatHistory,
+      await this.histories.run(code, () => this.chat.findHistory(code)),
+    );
+    const game = await this.gameStates.run(code, () => this.game.findState(code));
     if (game) {
       socket.emit(SERVER_EVENTS.gameState, game);
-      const word = await this.game.findWordFor(userId, room.code);
-      if (word) socket.emit(SERVER_EVENTS.wordAssigned, word);
+      if (game.round?.explainerId === userId) {
+        const word = await this.game.findWordFor(userId, code);
+        if (word) socket.emit(SERVER_EVENTS.wordAssigned, word);
+      }
     }
     return OK;
   }
@@ -240,14 +260,18 @@ export class LobbyGateway
     }
   }
 
-  /**
-   * The room with who of its players has a socket connected, on any instance:
-   * by their user rooms, which a socket is in from its handshake.
-   */
+  /** The state of the open room with this code, or null. */
+  private async findState(code: string): Promise<RoomState | null> {
+    const room = await this.rooms.find(code);
+    return room && (await this.stateOf(room));
+  }
+
+  /** The room with who of its players has a socket connected, on any instance. */
   private async stateOf(room: RoomView): Promise<RoomState> {
-    const sockets = await this.server
-      .in(room.players.map((player) => userRoom(player.userId)))
-      .fetchSockets();
+    const sockets = await findSocketsOf(
+      this.server,
+      room.players.map((player) => player.userId),
+    );
     const online = new Set(sockets.map(userIdOf));
     return {
       ...room,
@@ -258,7 +282,7 @@ export class LobbyGateway
   /** Tells the room the player is offline when their last socket went. */
   private async announceOffline(userId: string, socketId: string, code: string): Promise<void> {
     try {
-      const sockets = await this.server.in(userRoom(userId)).fetchSockets();
+      const sockets = await findSocketsOf(this.server, [userId]);
       if (sockets.some((socket) => socket.id !== socketId)) return;
       this.server.to(roomChannel(code)).emit(SERVER_EVENTS.roomPresence, {
         userId,

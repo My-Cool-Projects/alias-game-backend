@@ -1,13 +1,16 @@
 import { PasswordHasher } from '@nestjs/authentication';
 import { getDataSourceToken } from '@nestjs/typeorm';
 
+import type { Redis } from 'ioredis';
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 
-import { PROTOCOL_VERSION } from './../src/game/game.constants.js';
+import type { ChatHistory } from './../src/chat/chat.types.js';
+import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import type { RoomPresence, RoomState } from './../src/game/game.types.js';
 import { LobbyGateway } from './../src/game/lobby.gateway.js';
+import { REDIS_CLIENT } from './../src/redis/redis.module.js';
 import { cleanUp } from './support/database.js';
 import {
   eventually,
@@ -395,6 +398,56 @@ describe('Game lobby (e2e)', () => {
       const socket = await connect(alice);
 
       expect(await send(socket, 'room:sync')).toEqual({ ok: false, code: 'NOT_IN_ROOM' });
+    });
+
+    it('answers all players of a room who ask together, as after a restart', async () => {
+      const code = await createRoom(alice);
+      await rest(bob, 'post', `/rooms/${code}/join`).expect(200);
+      const sockets = [
+        await connect(alice),
+        await connect(bob),
+        await connect(bob),
+        await connect(bob, second),
+      ];
+      const states = sockets.map((socket) => waitFor<RoomState>(socket, 'room:state'));
+      const histories = sockets.map((socket) => waitFor<ChatHistory>(socket, 'chat:history'));
+
+      const answers = await Promise.all(sockets.map((socket) => send(socket, 'room:sync')));
+
+      expect(answers).toEqual(sockets.map(() => ({ ok: true })));
+      for (const state of await Promise.all(states)) {
+        expect(state).toMatchObject({
+          code,
+          players: [
+            { userId: alice.id, online: true },
+            { userId: bob.id, online: true },
+          ],
+        });
+      }
+      for (const history of await Promise.all(histories)) expect(history.code).toBe(code);
+    });
+
+    it('asks the instances again when one stopped without an answer', async () => {
+      await createRoom(alice);
+      const socket = await connect(alice);
+      // Counted by the adapter as an instance; it never answers.
+      const silent = first.app.get<Redis>(REDIS_CLIENT).duplicate();
+      const channel = `socket.io-request#${GAME_NAMESPACE}#`;
+      await silent.subscribe(channel);
+      try {
+        const answer = send(socket, 'room:sync');
+        const received = waitFor<RoomState>(socket, 'room:state');
+        // Asked while it was there, gone before the second try.
+        await sleep(500);
+        await silent.unsubscribe(channel);
+
+        expect(await answer).toEqual({ ok: true });
+        expect((await received).players).toEqual([
+          expect.objectContaining({ userId: alice.id, online: true }),
+        ]);
+      } finally {
+        silent.disconnect();
+      }
     });
   });
 

@@ -24,6 +24,8 @@ const WRONG_ANSWER_CHANCE = 0.7;
 const HINT_REPEAT_MS = 6_000;
 /** Messages on their way when the play stops get this long to arrive. */
 const DRAIN_MS = 5_000;
+/** The last check of each player comes at a random moment of this time. */
+const LAST_SYNC_SPREAD_MS = 10_000;
 
 const between = (min, max) => min + Math.random() * (max - min);
 
@@ -49,6 +51,7 @@ export class Player {
     this.attempt = 0;
     this.lostAt = null; // when the connection went
     this.stopped = false; // plays no more
+    this.synced = false; // got the history after the last message
     this.finished = false; // closes the connection itself
   }
 
@@ -263,7 +266,10 @@ export class Player {
   }
 
   sendPending() {
-    this.emit('chat:message', this.pending, (ack) => {
+    const message = this.pending;
+    this.emit('chat:message', message, (ack) => {
+      // Sent twice around a reconnect, it is acknowledged twice: count it once.
+      if (this.pending !== message) return;
       this.pending = null;
       if (!ack.ok) return;
       this.sent += 1;
@@ -284,17 +290,20 @@ export class Player {
   /** Plays no more, lets the last messages arrive, then counts what is missing. */
   stop() {
     this.stopped = true;
-    this.later(DRAIN_MS, () => {
-      // The history shows a last message that was lost, which no later number would.
-      this.emit('room:sync', undefined, () => this.finish(true));
-      this.later(DRAIN_MS, () => this.finish(false));
+    // The history shows a last message that was lost, which no later number would.
+    // All players at the same moment would be a load of its own, which no game has.
+    this.later(DRAIN_MS + between(0, LAST_SYNC_SPREAD_MS), () => {
+      this.emit('room:sync', undefined, (ack) => {
+        this.synced = ack.ok;
+      });
     });
+    // Together: who leaves earlier pauses the game of the others.
+    this.later(DRAIN_MS + LAST_SYNC_SPREAD_MS + DRAIN_MS, () => this.finish());
   }
 
-  finish(synced) {
-    if (this.finished) return;
+  finish() {
     this.finished = true;
-    check(synced, { 'connected at the end': (value) => value });
+    check(this.synced, { 'connected at the end': (value) => value });
     metrics.messagesLost.add(this.log.lost());
     // k6 ends the iteration when no timer and no socket is left.
     for (const timer of this.timers) clearTimeout(timer);

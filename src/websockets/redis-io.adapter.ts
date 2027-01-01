@@ -13,6 +13,13 @@ import type { RedisIoAdapterOptions } from './websockets.types.js';
 const MAX_MESSAGE_BYTES = 16 * 1024;
 
 /**
+ * How long a question to the other instances, such as who is connected, waits
+ * for their answers (5 s by default). They take milliseconds; one that has
+ * just stopped never answers, and a player waits meanwhile.
+ */
+const REQUESTS_TIMEOUT_MS = 2_000;
+
+/**
  * Browsers always send Origin on a WebSocket handshake, and CORS does not apply
  * to WebSockets, so a foreign page could otherwise open a socket. Clients
  * without Origin (not browsers) pass here and are authenticated by token later.
@@ -50,7 +57,9 @@ export class RedisIoAdapter extends IoAdapter {
     }
 
     await Promise.all([pubClient.connect(), subClient.connect()]);
-    this.adapterConstructor = createAdapter(pubClient, subClient);
+    this.adapterConstructor = createAdapter(pubClient, subClient, {
+      requestsTimeout: REQUESTS_TIMEOUT_MS,
+    });
   }
 
   override createIOServer(port: number | undefined, options?: ServerOptions): Server {
