@@ -1,3 +1,5 @@
+import { THROTTLE_KEY_PREFIX } from '../throttling/throttling.constants.js';
+
 /** The namespace of the game channel; the version is part of the contract. */
 export const GAME_NAMESPACE = '/v1/game';
 
@@ -80,6 +82,21 @@ export const MIN_PROTOCOL_VERSION = 1;
 /** Characters of `auth.clientVersion` kept for the logs. */
 export const CLIENT_VERSION_MAX_LENGTH = 64;
 
+/** Sockets a user may have open at once, on every instance: about one per tab. */
+export const SOCKETS_PER_USER = 10;
+/** The Redis set of a user's open sockets. */
+export const userSocketsKey = (userId: string) => `sockets:${userId}`;
+/**
+ * How long an open socket counts without a heartbeat. Longer than Socket.IO
+ * keeps a silent connection: pingInterval and pingTimeout are 45 s together.
+ */
+export const SOCKET_ENTRY_TTL_MS = 60_000;
+
+/** Events a user may send in a window, on all their sockets. */
+export const SOCKET_EVENT_LIMIT = { limit: 100, ttlMs: 10_000 } as const;
+/** The Redis counter of a user's events. */
+export const socketEventsKey = (userId: string) => `${THROTTLE_KEY_PREFIX}events:${userId}`;
+
 /** `connect_error` messages (and `data.code`) of a refused handshake. */
 export const HANDSHAKE_ERRORS = {
   /** No valid access token, or its session or account cannot sign in. */
@@ -88,6 +105,8 @@ export const HANDSHAKE_ERRORS = {
   updateRequired: 'UPDATE_REQUIRED',
   /** A protocolVersion newer than this server's. */
   unsupportedProtocol: 'UNSUPPORTED_PROTOCOL',
+  /** The user has SOCKETS_PER_USER open already. */
+  tooManyConnections: 'TOO_MANY_CONNECTIONS',
 } as const;
 
 // Stored states of a game and its rounds (DB doc, sections 5 and 6).
