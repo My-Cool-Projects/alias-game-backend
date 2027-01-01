@@ -39,6 +39,11 @@ export const options = {
   // The goals of the technical specification (C8). One broken: k6 exits with code 99.
   thresholds: {
     event_ack: ['p(95)<200'],
+    // The same by event: which one is slow.
+    'event_ack{event:chat:message}': ['p(95)<200'],
+    'event_ack{event:room:sync}': ['p(95)<200'],
+    'event_ack{event:round:start}': ['p(95)<200'],
+    'event_ack{event:word:skip}': ['p(95)<200'],
     chat_delivery: ['p(95)<200'],
     reconnect_time: ['max<30000'],
     messages_lost: ['count==0'],

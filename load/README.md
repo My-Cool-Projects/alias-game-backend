@@ -90,8 +90,8 @@ longer than that.
   Redis and the number of messages.
 - `unexpected_errors` comes with lines such as
   `player 17, room K7P2QX9M: chat:message -> CHAT_RATE_LIMITED`.
-- The `name` of an HTTP request and the `event` of a socket event are tags. A
-  threshold for one of them: `'event_ack{event:chat:message}': ['p(95)<200']`.
+- The `name` of an HTTP request and the `event` of a socket event are tags. The
+  lines `{ event:chat:message }` under `event_ack` say which event is slow.
 - k6, the servers and the databases share one computer here. A result on a
   laptop shows mistakes and compares two versions; the capacity of the real
   server is known only from a run against a server like it, with k6 elsewhere.
