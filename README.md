@@ -87,6 +87,9 @@ Run the two test suites one after the other: together they slow each other down
 and may time out. What a change needs before a Pull Request is in
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
+The load test, 1000 players in 150 rooms, is described in
+[load/README.md](load/README.md).
+
 ## Structure
 
 ```
@@ -109,6 +112,7 @@ src/
 └─ common/       used by several modules
 test/            end-to-end tests
 docker/          the databases for local work, the servers
+load/            the load test (k6)
 docs/            the events of the game socket
 ```
 
