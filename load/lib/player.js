@@ -266,7 +266,10 @@ export class Player {
   }
 
   sendPending() {
-    this.emit('chat:message', this.pending, (ack) => {
+    const message = this.pending;
+    this.emit('chat:message', message, (ack) => {
+      // Sent twice around a reconnect, it is acknowledged twice: count it once.
+      if (this.pending !== message) return;
       this.pending = null;
       if (!ack.ok) return;
       this.sent += 1;
