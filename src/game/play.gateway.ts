@@ -18,6 +18,7 @@ import {
 import type { Subscription } from 'rxjs';
 import type { Namespace, Socket } from 'socket.io';
 
+import { SharedRuns } from '../common/index.js';
 import { RoomCodeParamDto } from '../rooms/dto/room-code-param.dto.js';
 import { RoomsService } from '../rooms/rooms.service.js';
 import type { RoomChange } from '../rooms/rooms.types.js';
@@ -77,6 +78,7 @@ export class PlayGateway
   private lostInstances: Subscription | undefined;
   /** Stopping: sockets that go here reconnect elsewhere, and their new connection checks the game. */
   private shuttingDown = false;
+  private readonly presenceChecks = new SharedRuns<void>();
 
   @WebSocketServer()
   server!: Namespace;
@@ -251,8 +253,17 @@ export class PlayGateway
    * Tells the room's running game which of its players have a socket, on any
    * instance, until that changes nothing: who is connected is read before the
    * game's lock, so a change made on a stale reading is put right by the next.
+   *
+   * When an instance stops, all players of a room come back at once: those
+   * who come during a check share the one after it.
    */
-  private async checkPresence(code: string, goneForMs = 0): Promise<void> {
+  private checkPresence(code: string, goneForMs = 0): Promise<void> {
+    // After a lost instance the check counts the time since: a check of its own.
+    const key = goneForMs > 0 ? `${code} gone` : code;
+    return this.presenceChecks.run(key, () => this.readPresence(code, goneForMs));
+  }
+
+  private async readPresence(code: string, goneForMs: number): Promise<void> {
     if (this.shuttingDown) return;
     try {
       for (let check = 0; check < MAX_PRESENCE_CHECKS; check++) {

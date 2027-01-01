@@ -105,6 +105,12 @@ export class RoomsService {
     return await this.view({ code });
   }
 
+  /** The open room with this code, or null. */
+  async find(code: string): Promise<RoomView | null> {
+    const room = await this.rooms.findOpen({ code });
+    return room && toView(room);
+  }
+
   /** The room the user is in, or null. */
   async findOfUser(userId: string): Promise<RoomView | null> {
     const roomId = await this.rooms.findRoomIdOfUser(userId);

@@ -6,6 +6,7 @@ import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 
+import type { ChatHistory } from './../src/chat/chat.types.js';
 import { GAME_NAMESPACE, PROTOCOL_VERSION } from './../src/game/game.constants.js';
 import type { RoomPresence, RoomState } from './../src/game/game.types.js';
 import { LobbyGateway } from './../src/game/lobby.gateway.js';
@@ -397,6 +398,33 @@ describe('Game lobby (e2e)', () => {
       const socket = await connect(alice);
 
       expect(await send(socket, 'room:sync')).toEqual({ ok: false, code: 'NOT_IN_ROOM' });
+    });
+
+    it('answers all players of a room who ask together, as after a restart', async () => {
+      const code = await createRoom(alice);
+      await rest(bob, 'post', `/rooms/${code}/join`).expect(200);
+      const sockets = [
+        await connect(alice),
+        await connect(bob),
+        await connect(bob),
+        await connect(bob, second),
+      ];
+      const states = sockets.map((socket) => waitFor<RoomState>(socket, 'room:state'));
+      const histories = sockets.map((socket) => waitFor<ChatHistory>(socket, 'chat:history'));
+
+      const answers = await Promise.all(sockets.map((socket) => send(socket, 'room:sync')));
+
+      expect(answers).toEqual(sockets.map(() => ({ ok: true })));
+      for (const state of await Promise.all(states)) {
+        expect(state).toMatchObject({
+          code,
+          players: [
+            { userId: alice.id, online: true },
+            { userId: bob.id, online: true },
+          ],
+        });
+      }
+      for (const history of await Promise.all(histories)) expect(history.code).toBe(code);
     });
 
     it('asks the instances again when one stopped without an answer', async () => {
