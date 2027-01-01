@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { RoomsService } from '../rooms/rooms.service.js';
-import { userRoom } from './game.constants.js';
 import { GameGateway } from './game.gateway.js';
 import { userIdOf } from './socket-user.js';
+import { findSocketsOf } from './user-sockets.js';
 
 /**
  * Finds the lobbies none of whose players is online and closes those that
@@ -26,10 +26,7 @@ export class AbandonedRooms {
     const lobbies = await this.rooms.findLobbies();
     if (lobbies.length === 0) return [];
     const playerIds = lobbies.flatMap((lobby) => lobby.playerIds);
-    const sockets =
-      playerIds.length === 0
-        ? []
-        : await this.gateway.server.in(playerIds.map(userRoom)).fetchSockets();
+    const sockets = await findSocketsOf(this.gateway.server, playerIds);
     const online = new Set(sockets.map(userIdOf).filter((id) => id !== undefined));
     const closed = await this.rooms.closeAbandoned(lobbies, online);
     if (closed.length > 0) {

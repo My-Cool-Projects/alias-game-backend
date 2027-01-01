@@ -33,6 +33,7 @@ import {
 import { GameService } from './game.service.js';
 import type { GameAck, RoomKicked, RoomPresence, RoomState } from './game.types.js';
 import { requireUserId, userIdOf } from './socket-user.js';
+import { findSocketsOf } from './user-sockets.js';
 
 const OK: GameAck = { ok: true };
 
@@ -240,14 +241,12 @@ export class LobbyGateway
     }
   }
 
-  /**
-   * The room with who of its players has a socket connected, on any instance:
-   * by their user rooms, which a socket is in from its handshake.
-   */
+  /** The room with who of its players has a socket connected, on any instance. */
   private async stateOf(room: RoomView): Promise<RoomState> {
-    const sockets = await this.server
-      .in(room.players.map((player) => userRoom(player.userId)))
-      .fetchSockets();
+    const sockets = await findSocketsOf(
+      this.server,
+      room.players.map((player) => player.userId),
+    );
     const online = new Set(sockets.map(userIdOf));
     return {
       ...room,
@@ -258,7 +257,7 @@ export class LobbyGateway
   /** Tells the room the player is offline when their last socket went. */
   private async announceOffline(userId: string, socketId: string, code: string): Promise<void> {
     try {
-      const sockets = await this.server.in(userRoom(userId)).fetchSockets();
+      const sockets = await findSocketsOf(this.server, [userId]);
       if (sockets.some((socket) => socket.id !== socketId)) return;
       this.server.to(roomChannel(code)).emit(SERVER_EVENTS.roomPresence, {
         userId,

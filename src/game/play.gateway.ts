@@ -38,6 +38,7 @@ import {
 import { GameService } from './game.service.js';
 import type { GameAck, GameChange } from './game.types.js';
 import { requireUserId, userIdOf } from './socket-user.js';
+import { findSocketsOf } from './user-sockets.js';
 
 const OK: GameAck = { ok: true };
 
@@ -257,7 +258,7 @@ export class PlayGateway
       for (let check = 0; check < MAX_PRESENCE_CHECKS; check++) {
         const playerIds = await this.game.findPlayerIds(code);
         if (!playerIds) return;
-        const sockets = await this.server.in(playerIds.map(userRoom)).fetchSockets();
+        const sockets = await findSocketsOf(this.server, playerIds);
         const online = new Set(sockets.map(userIdOf).filter((id) => id !== undefined));
         if (!(await this.game.syncPresence(code, online, goneForMs))) return;
       }
