@@ -1,0 +1,29 @@
+# PostgreSQL and Redis of the load test, apart from the local ones:
+#   docker compose --env-file load/.env -f load/docker-compose.yml up -d --wait
+name: alias-load
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:?set DATABASE_USER in load/.env}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?set DATABASE_PASSWORD in load/.env}
+      POSTGRES_DB: ${DATABASE_NAME:?set DATABASE_NAME in load/.env}
+    ports:
+      - '127.0.0.1:${DATABASE_PORT:-5442}:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:${REDIS_PORT:-6389}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 20
