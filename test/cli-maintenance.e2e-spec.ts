@@ -57,10 +57,15 @@ describe('maintenance (e2e)', () => {
     await run('status');
     expect(out).toContain('The maintenance mode is on.\n');
 
-    const ended = waitFor<ServerMaintenance>(socket, 'server:maintenance');
+    // The socket may hear "on" twice: as it connects and from the command.
+    const ended = new Promise<void>((resolve) => {
+      socket.on('server:maintenance', ({ enabled }: ServerMaintenance) => {
+        if (!enabled) resolve();
+      });
+    });
     await run('off');
 
-    expect(await ended).toEqual({ enabled: false });
+    await ended;
     await createRoom().expect(201);
   });
 });
